@@ -17,15 +17,11 @@ jobs:
       run: |
         mkdir -p src
         unzip -q project.zip -d src
-        ls -la src/project.zip
-
-    - name: List Schemes
-      run: xcodebuild -list -project src/project.zip/HMOOD_FUCK_MAX.xcodeproj
 
     - name: Build Dylib
       run: |
         xcodebuild -project src/project.zip/HMOOD_FUCK_MAX.xcodeproj \
-        -scheme HMOOD \
+        -alltargets \
         -configuration Release \
         -sdk iphoneos \
         ARCHS=arm64 \
