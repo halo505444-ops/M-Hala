@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Clean
+name: Build MAMAHALA TW 4.7 Metal Direct
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project
+    - name: Extract & Patch Project (Metal Direct ESP + TW 4.7.0)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -25,7 +25,7 @@ jobs:
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
         # ٢. گۆڕینی لۆگۆی سەرەوە بۆ نووسینی MAMAHALA
-        python3 -c '
+        cat << 'EOF' > fix_title.py
         import re
         with open("HMOOD/Menu.mm", "r") as f:
             code = f.read()
@@ -34,15 +34,16 @@ jobs:
         code = re.sub(pattern, replacement, code, count=1)
         with open("HMOOD/Menu.mm", "w") as f:
             f.write(code)
-        '
+        EOF
+        python3 fix_title.py
 
-        # ٣. چاککردنی Engine.mm بۆ کارکردنی ESP و Aimbot لە TW 4.7.0 بەبێ هیچ شتێکی زیادە
-        python3 -c '
+        # ٣. بەستنەوەی ڕاستەوخۆی ESP و Aimbot بە Metal (بەبێ هووکی AHUD)
+        cat << 'EOF' > fix_engine.py
         import re
         with open("HMOOD/Engine.mm", "r") as f:
             eng = f.read()
 
-        # چاککردنی GetFullWorld بۆ TW 4.7.0
+        # چاککردنی GetFullWorld بۆ خوێندنەوەی GWorld (0x10B196400) و دۆزینەوەی LocalPlayer
         old_world = r"UWorld\s*\*GetFullWorld\(\)[\s\S]*?return 0;\s*\}"
         new_world = """UWorld *GetFullWorld()
         {
@@ -61,51 +62,74 @@ jobs:
                 }
             }
             return nullptr;
-        }"""
-        eng = re.sub(old_world, new_world, eng, count=1)
+        }
 
-        # هووکی خۆکار و بێدەنگ بۆ ProcessEvent (ئیندێکسەکانی 75 تا 79)
-        old_rtl = r"void\s*\*RTL_language\(\)\{[\s\S]*?return 0;\s*\}"
-        new_rtl = """void *RTL_language() {
-            auto MAIN = (FUObjectArray *)(obbbbl());
-            if (!Tools::IsPtrValid(MAIN)) return 0;
-            auto gobjects = MAIN->ObjObjects;
-            int indices[] = {76, 77, 78, 75, 79};
-            for (int i = 0; i < gobjects.Num(); i++) {
-                if (auto obj = gobjects.GetByIndex(i)) {
-                    if (obj->IsA(AHUD::StaticClass())) {
-                        auto HUD = (AHUD *)obj;
-                        auto VTable = (void **)HUD->VTable;
-                        if (Tools::IsPtrValid(VTable)) {
-                            for (int idx : indices) {
-                                if (Tools::IsPtrValid(VTable[idx]) && VTable[idx] != hkProcessEvent) {
-                                    if (!oProcessEvent) oProcessEvent = decltype(oProcessEvent)(VTable[idx]);
-                                    VTable[idx] = (void *)hkProcessEvent;
-                                }
-                            }
-                        }
+        void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
+            glWidth = ScreenWidth;
+            glHeight = ScreenHeight;
+            screenWidth = ScreenWidth;
+            screenHeight = ScreenHeight;
+            if (!FName::GNames) FName::GNames = GetGNames();
+            if (!UObject::GUObjectArray) UObject::GUObjectArray = (FUObjectArray *)obbbbl();
+            UWorld *world = GetFullWorld();
+            if (!Tools::IsPtrValid(world)) {
+                g_LocalPlayer = nullptr;
+                g_PlayerController = nullptr;
+                g_LocalController = nullptr;
+                return;
+            }
+            UNetDriver *NetDriver = world->NetDriver;
+            if (Tools::IsPtrValid(NetDriver) && Tools::IsPtrValid(NetDriver->ServerConnection)) {
+                g_PlayerController = (ASTExtraPlayerController *)NetDriver->ServerConnection->PlayerController;
+                g_LocalController = g_PlayerController;
+            }
+            if (Tools::IsPtrValid(g_PlayerController)) {
+                std::vector<ASTExtraPlayerCharacter *> players;
+                GetAllActors(players);
+                for (auto *actor : players) {
+                    if (Tools::IsPtrValid(actor) && actor->PlayerKey == g_PlayerController->PlayerKey) {
+                        g_LocalPlayer = actor;
+                        break;
                     }
                 }
             }
-            return 0;
+            if (Tools::IsPtrValid(g_LocalPlayer) && Tools::IsPtrValid(g_PlayerController)) {
+                ApplyMemoryReferenceOptions(g_LocalPlayer, g_PlayerController);
+                UpdateAutoFire(g_LocalPlayer, g_PlayerController);
+                CaptureWorldEsp(g_LocalPlayer, g_PlayerController);
+            }
         }"""
+        eng = re.sub(old_world, new_world, eng, count=1)
+
+        # بانگکردنی UpdateGamePointers ڕاستەوخۆ لەناو drawInMTKView پێش Drawesp()
+        old_draw_call = """if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
+            Drawesp();
+               }"""
+        new_draw_call = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
+        if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
+            Drawesp();
+        }
+        if (MenDeal) {
+            char status[160];
+            snprintf(status, sizeof(status), "TW 4.7 | GN:%p | GO:%p | GW:%p | LP:%p",
+                     (void*)FName::GNames, (void*)UObject::GUObjectArray, (void*)GEWorld, (void*)g_LocalPlayer);
+            ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
+        }"""
+        eng = eng.replace(old_draw_call, new_draw_call)
+
+        # ناچالاککردنی هووکی کۆنی VTable تا هیچ تێکچوون و کراشێک نەکات
+        old_rtl = r"void\s*\*RTL_language\(\)\{[\s\S]*?return 0;\s*\}"
+        new_rtl = "void *RTL_language() { return 0; }"
         eng = re.sub(old_rtl, new_rtl, eng, count=1)
 
-        # دڵنیابوون لە جێگیربوونی هووکەکە لە کاتی چوونە ناو گەیم (بەبێ هیچ نووسینێک)
-        eng = eng.replace(
-            "DrawWorldEsp();",
-            "static double lastHookCheck = 0; if (ImGui::GetTime() - lastHookCheck > 3.0) { lastHookCheck = ImGui::GetTime(); RTL_language(); }\n        DrawWorldEsp();"
-        )
-
-        # پاراستنی بیرگە تا کراش نەکات
+        # پاراستنی getActorsSafe لە کراش
         eng = eng.replace("if (!PersistentLevel)", "if (!Tools::IsPtrValid(PersistentLevel))")
         eng = eng.replace("if (!World)", "if (!Tools::IsPtrValid(World))")
-        eng = eng.replace("int its = 1002;", "int its = -1;")
-        eng = eng.replace("if (VTable && ( VTable[its] != hk_Broadcast))", "if (its > 0 && Tools::IsPtrValid(VTable) && (VTable[its] != hk_Broadcast))")
 
         with open("HMOOD/Engine.mm", "w") as f:
             f.write(eng)
-        '
+        EOF
+        python3 fix_engine.py
 
         # ٤. چالاککردنی IsLogin لە هەموو فایلەکاندا
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
