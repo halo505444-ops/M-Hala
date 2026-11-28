@@ -1,0 +1,42 @@
+name: Build Dylib
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Extract Project
+      run: unzip -q project.zip
+
+    - name: List Schemes
+      run: xcodebuild -list -project HMOOD_FUCK_MAX.xcodeproj
+
+    - name: Build Dylib
+      run: |
+        xcodebuild -project HMOOD_FUCK_MAX.xcodeproj \
+        -scheme HMOOD \
+        -configuration Release \
+        -sdk iphoneos \
+        ARCHS=arm64 \
+        ONLY_ACTIVE_ARCH=NO \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGN_IDENTITY="" \
+        build
+
+    - name: Collect Dylib
+      run: |
+        mkdir -p output
+        find ~/Library/Developer/Xcode/DerivedData -name "*.dylib" -exec cp {} output/ \;
+
+    - name: Upload Dylib
+      uses: actions/upload-artifact@v4
+      with:
+        name: M-Hala-Dylib
+        path: output/*.dylib
