@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Complete Fix
+name: Build MAMAHALA TW 4.7 Clean Compile
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (TW 4.7.0 Direct Base + Debug Status)
+    - name: Extract & Patch Project
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -36,48 +36,36 @@ jobs:
             f.write(code)
         '
 
-        # ٣. چاککردنی Engine.mm بەبێ مەرجی BundleID و بەکارهێنانی Base Addressـی ڕاستەوخۆ
+        # ٣. چاککردنی Engine.mm بە شێوەی سەلامەت بەبێ هیچ هەڵەیەکی کۆمپایڵ
         python3 -c '
-        import re
         with open("HMOOD/Engine.mm", "r") as f:
             eng = f.read()
 
+        # زیادکردنی headerـی dyld
         eng = "#import <mach-o/dyld.h>\n" + eng
 
-        # دۆزینەوەی Base Addressـی ڕاستەقینەی یارییەکە بەبێ پشتبەستن بە ناوی ئەپ
-        old_base = r"kaddr\s+getRealOffset\(kaddr\s+offset\)\{[\s\S]*?\}"
-        new_base = """kaddr getRealOffset(kaddr offset){
-            return (kaddr)_dyld_get_image_vmaddr_slide(0) + offset;
-        }"""
-        eng = re.sub(old_base, new_base, eng, count=1)
+        # چاککردنی getRealOffset بۆ دۆزینەوەی Base Addressـی یارییەکە بەبێ پشتبەستن بە ناوی ئەپ
+        eng = eng.replace(
+            "return (unsigned long)Get_module_base()+offset;",
+            "return (kaddr)_dyld_get_image_vmaddr_slide(0) + offset;"
+        )
 
-        # ئۆفسێتی GUObjectArray بۆ TW 4.7.0
-        old_obj = r"long\s+obbbbl\(\)\s*\{[\s\S]*?\};"
-        new_obj = """long obbbbl() {
-            return getRealOffset(0x10AF7CE68);
-        }"""
-        eng = re.sub(old_obj, new_obj, eng, count=1)
+        # چاککردنی obbbbl بۆ ئەوەی هەمیشە ئۆفسێتی TW 4.7.0 بگەڕێنێتەوە
+        eng = eng.replace(
+            "if([BundID containsString:@\"com.tencent.ig\"]){",
+            "return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@\"com.tencent.ig\"]){"
+        )
 
-        # ئۆفسێتی GNames بۆ TW 4.7.0 (تاقیکردنەوەی Func و Data پێکەوە)
-        old_gn = r"TNameEntryArray\s*\*GetGNames\(\)\s*\{[\s\S]*?\}"
-        new_gn = """TNameEntryArray *GetGNames() {
-            auto fn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
-            if (fn) {
-                TNameEntryArray *res = fn();
-                if (Tools::IsPtrValid(res)) return res;
-            }
-            uintptr_t dataAddr = getRealOffset(0x10AD408F0);
-            if (Tools::IsPtrValid((void *)dataAddr)) {
-                TNameEntryArray *res = *(TNameEntryArray **)dataAddr;
-                if (Tools::IsPtrValid(res)) return res;
-            }
-            return nullptr;
-        }"""
-        eng = re.sub(old_gn, new_gn, eng, count=1)
+        # چاککردنی GetGNames بۆ ئەوەی هەمیشە ئۆفسێتی TW 4.7.0 بگەڕێنێتەوە
+        gn_fix = """auto fn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
+        if (fn) { TNameEntryArray *r = fn(); if (Tools::IsPtrValid(r)) return r; }
+        uintptr_t gnData = getRealOffset(0x10AD408F0);
+        if (Tools::IsPtrValid((void*)gnData)) { return *(TNameEntryArray**)gnData; }
+        if([BundID containsString:@"ig"]){"""
+        eng = eng.replace("if([BundID containsString:@\"ig\"]){", gn_fix)
 
-        # ئۆفسێتی GWorld بۆ TW 4.7.0 + دۆزینەوەی یاریزانەکان
-        old_world = r"UWorld\s*\*GetFullWorld\(\)[\s\S]*?return 0;\s*\}"
-        new_world = """UWorld *GetFullWorld()
+        # چاککردنی GetFullWorld بۆ خوێندنەوەی GWorldـی TW 4.7.0
+        gw_fix = """UWorld *GetFullWorld()
         {
             uintptr_t dataAddr = getRealOffset(0x10B196400);
             if (Tools::IsPtrValid((void *)dataAddr)) {
@@ -89,23 +77,18 @@ jobs:
                 UWorld *w = fn();
                 if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
             }
-            return nullptr;
-        }
+            if(GWorldNum == 0) {"""
+        eng = eng.replace("UWorld *GetFullWorld()\n{\n    if(GWorldNum == 0) {", gw_fix)
+        eng = eng.replace("UWorld *GetFullWorld()\r\n{\r\n    if(GWorldNum == 0) {", gw_fix)
 
-        void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
-            glWidth = ScreenWidth;
-            glHeight = ScreenHeight;
-            screenWidth = ScreenWidth;
-            screenHeight = ScreenHeight;
+        # زیادکردنی UpdateGamePointers پێش Drawesp() لە Metal
+        update_fn = """void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
+            glWidth = ScreenWidth; glHeight = ScreenHeight;
+            screenWidth = ScreenWidth; screenHeight = ScreenHeight;
             if (!FName::GNames) FName::GNames = GetGNames();
             if (!UObject::GUObjectArray) UObject::GUObjectArray = (FUObjectArray *)obbbbl();
             UWorld *world = GetFullWorld();
-            if (!Tools::IsPtrValid(world)) {
-                g_LocalPlayer = nullptr;
-                g_PlayerController = nullptr;
-                g_LocalController = nullptr;
-                return;
-            }
+            if (!Tools::IsPtrValid(world)) { g_LocalPlayer = nullptr; g_PlayerController = nullptr; g_LocalController = nullptr; return; }
             UNetDriver *NetDriver = world->NetDriver;
             if (Tools::IsPtrValid(NetDriver) && Tools::IsPtrValid(NetDriver->ServerConnection)) {
                 g_PlayerController = (ASTExtraPlayerController *)NetDriver->ServerConnection->PlayerController;
@@ -116,8 +99,7 @@ jobs:
                 GetAllActors(players);
                 for (auto *actor : players) {
                     if (Tools::IsPtrValid(actor) && actor->PlayerKey == g_PlayerController->PlayerKey) {
-                        g_LocalPlayer = actor;
-                        break;
+                        g_LocalPlayer = actor; break;
                     }
                 }
             }
@@ -126,14 +108,14 @@ jobs:
                 UpdateAutoFire(g_LocalPlayer, g_PlayerController);
                 CaptureWorldEsp(g_LocalPlayer, g_PlayerController);
             }
-        }"""
-        eng = re.sub(old_world, new_world, eng, count=1)
+        }
+        - (void)drawInMTKView:(MTKView*)view"""
+        eng = eng.replace("- (void)drawInMTKView:(MTKView*)view", update_fn)
 
-        # بەستنەوەی ڕاستەوخۆ بە Metal و هێشتنەوەی دێڕی پشکنین تەنها لە کاتی کردنەوەی مێنۆدا
-        old_draw_call = """if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
+        old_draw = """if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
             Drawesp();
                }"""
-        new_draw_call = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
+        new_draw = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
         if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
             Drawesp();
         }
@@ -143,12 +125,7 @@ jobs:
                      (void*)FName::GNames, (void*)UObject::GUObjectArray, (void*)GEWorld, (void*)g_LocalPlayer);
             ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
         }"""
-        eng = eng.replace(old_draw_call, new_draw_call)
-
-        # ناچالاککردنی هووکی کۆنی VTable
-        old_rtl = r"void\s*\*RTL_language\(\)\{[\s\S]*?return 0;\s*\}"
-        new_rtl = "void *RTL_language() { return 0; }"
-        eng = re.sub(old_rtl, new_rtl, eng, count=1)
+        eng = eng.replace(old_draw, new_draw)
 
         eng = eng.replace("if (!PersistentLevel)", "if (!Tools::IsPtrValid(PersistentLevel))")
         eng = eng.replace("if (!World)", "if (!Tools::IsPtrValid(World))")
