@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Metal Direct
+name: Build MAMAHALA TW 4.7 Complete Fix
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (Metal Direct ESP + TW 4.7.0)
+    - name: Extract & Patch Project (TW 4.7.0 Direct Base + Debug Status)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -25,7 +25,7 @@ jobs:
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
         # ٢. گۆڕینی لۆگۆی سەرەوە بۆ نووسینی MAMAHALA
-        cat << 'EOF' > fix_title.py
+        python3 -c '
         import re
         with open("HMOOD/Menu.mm", "r") as f:
             code = f.read()
@@ -34,32 +34,60 @@ jobs:
         code = re.sub(pattern, replacement, code, count=1)
         with open("HMOOD/Menu.mm", "w") as f:
             f.write(code)
-        EOF
-        python3 fix_title.py
+        '
 
-        # ٣. بەستنەوەی ڕاستەوخۆی ESP و Aimbot بە Metal (بەبێ هووکی AHUD)
-        cat << 'EOF' > fix_engine.py
+        # ٣. چاککردنی Engine.mm بەبێ مەرجی BundleID و بەکارهێنانی Base Addressـی ڕاستەوخۆ
+        python3 -c '
         import re
         with open("HMOOD/Engine.mm", "r") as f:
             eng = f.read()
 
-        # چاککردنی GetFullWorld بۆ خوێندنەوەی GWorld (0x10B196400) و دۆزینەوەی LocalPlayer
+        eng = "#import <mach-o/dyld.h>\n" + eng
+
+        # دۆزینەوەی Base Addressـی ڕاستەقینەی یارییەکە بەبێ پشتبەستن بە ناوی ئەپ
+        old_base = r"kaddr\s+getRealOffset\(kaddr\s+offset\)\{[\s\S]*?\}"
+        new_base = """kaddr getRealOffset(kaddr offset){
+            return (kaddr)_dyld_get_image_vmaddr_slide(0) + offset;
+        }"""
+        eng = re.sub(old_base, new_base, eng, count=1)
+
+        # ئۆفسێتی GUObjectArray بۆ TW 4.7.0
+        old_obj = r"long\s+obbbbl\(\)\s*\{[\s\S]*?\};"
+        new_obj = """long obbbbl() {
+            return getRealOffset(0x10AF7CE68);
+        }"""
+        eng = re.sub(old_obj, new_obj, eng, count=1)
+
+        # ئۆفسێتی GNames بۆ TW 4.7.0 (تاقیکردنەوەی Func و Data پێکەوە)
+        old_gn = r"TNameEntryArray\s*\*GetGNames\(\)\s*\{[\s\S]*?\}"
+        new_gn = """TNameEntryArray *GetGNames() {
+            auto fn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
+            if (fn) {
+                TNameEntryArray *res = fn();
+                if (Tools::IsPtrValid(res)) return res;
+            }
+            uintptr_t dataAddr = getRealOffset(0x10AD408F0);
+            if (Tools::IsPtrValid((void *)dataAddr)) {
+                TNameEntryArray *res = *(TNameEntryArray **)dataAddr;
+                if (Tools::IsPtrValid(res)) return res;
+            }
+            return nullptr;
+        }"""
+        eng = re.sub(old_gn, new_gn, eng, count=1)
+
+        # ئۆفسێتی GWorld بۆ TW 4.7.0 + دۆزینەوەی یاریزانەکان
         old_world = r"UWorld\s*\*GetFullWorld\(\)[\s\S]*?return 0;\s*\}"
         new_world = """UWorld *GetFullWorld()
         {
-            NSDictionary *infoDictionary = [[NSBundle mainBundle] infoDictionary];
-            NSString *BundID = [infoDictionary objectForKey:@"CFBundleIdentifier"];
-            if ([BundID containsString:@"rekoo"]) {
-                uintptr_t dataAddr = getRealOffset(0x10B196400);
-                if (Tools::IsPtrValid((void *)dataAddr)) {
-                    UWorld *w = *(UWorld **)dataAddr;
-                    if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
-                }
-                auto fn = (UWorld *(*)())getRealOffset(0x1022EF72C);
-                if (fn) {
-                    UWorld *w = fn();
-                    if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
-                }
+            uintptr_t dataAddr = getRealOffset(0x10B196400);
+            if (Tools::IsPtrValid((void *)dataAddr)) {
+                UWorld *w = *(UWorld **)dataAddr;
+                if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
+            }
+            auto fn = (UWorld *(*)())getRealOffset(0x1022EF72C);
+            if (fn) {
+                UWorld *w = fn();
+                if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
             }
             return nullptr;
         }
@@ -101,7 +129,7 @@ jobs:
         }"""
         eng = re.sub(old_world, new_world, eng, count=1)
 
-        # بانگکردنی UpdateGamePointers ڕاستەوخۆ لەناو drawInMTKView پێش Drawesp()
+        # بەستنەوەی ڕاستەوخۆ بە Metal و هێشتنەوەی دێڕی پشکنین تەنها لە کاتی کردنەوەی مێنۆدا
         old_draw_call = """if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
             Drawesp();
                }"""
@@ -117,27 +145,21 @@ jobs:
         }"""
         eng = eng.replace(old_draw_call, new_draw_call)
 
-        # ناچالاککردنی هووکی کۆنی VTable تا هیچ تێکچوون و کراشێک نەکات
+        # ناچالاککردنی هووکی کۆنی VTable
         old_rtl = r"void\s*\*RTL_language\(\)\{[\s\S]*?return 0;\s*\}"
         new_rtl = "void *RTL_language() { return 0; }"
         eng = re.sub(old_rtl, new_rtl, eng, count=1)
 
-        # پاراستنی getActorsSafe لە کراش
         eng = eng.replace("if (!PersistentLevel)", "if (!Tools::IsPtrValid(PersistentLevel))")
         eng = eng.replace("if (!World)", "if (!Tools::IsPtrValid(World))")
 
         with open("HMOOD/Engine.mm", "w") as f:
             f.write(eng)
-        EOF
-        python3 fix_engine.py
+        '
 
         # ٤. چالاککردنی IsLogin لە هەموو فایلەکاندا
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
-
-        # ٥. نوێکردنەوەی ئۆفسێتەکانی GUObjectArray و GName بۆ TW 4.7.0 (rekoo)
-        sed -i '' 's/0x10A545580/0x10AF7CE68/g' HMOOD/Engine.mm
-        sed -i '' 's/0x104D78AE0/0x10553879C/g' HMOOD/Engine.mm
 
     - name: Build Dylib
       run: |
