@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Clean Compile
+name: Build MAMAHALA TW 4.7 Safe Base
 
 on:
   push:
@@ -36,45 +36,55 @@ jobs:
             f.write(code)
         '
 
-        # ٣. چاککردنی Engine.mm بە شێوەی سەلامەت بەبێ هیچ هەڵەیەکی کۆمپایڵ
+        # ٣. چاککردنی Engine.mm بە دۆزینەوەی دروستی باینەریی پۆبجی و خوێندنەوەی پارێزراو
         python3 -c '
         with open("HMOOD/Engine.mm", "r") as f:
             eng = f.read()
 
-        # زیادکردنی headerـی dyld
         eng = "#import <mach-o/dyld.h>\n" + eng
 
-        # چاککردنی getRealOffset بۆ دۆزینەوەی Base Addressـی یارییەکە بەبێ پشتبەستن بە ناوی ئەپ
+        # دۆزینەوەی ناونیشانی سەرەکیی باینەریی یارییەکە بە شێوەی دروست
+        safe_base = """kaddr getRealOffset(kaddr offset){
+            static kaddr gameSlide = 0;
+            if (gameSlide == 0) {
+                uint32_t count = _dyld_image_count();
+                for (uint32_t i = 0; i < count; i++) {
+                    const char *name = _dyld_get_image_name(i);
+                    if (name && strstr(name, ".app/") && !strstr(name, ".dylib") && !strstr(name, ".framework")) {
+                        gameSlide = (kaddr)_dyld_get_image_vmaddr_slide(i);
+                        break;
+                    }
+                }
+                if (gameSlide == 0) gameSlide = (kaddr)_dyld_get_image_vmaddr_slide(0);
+            }
+            return gameSlide + offset;
+        }"""
         eng = eng.replace(
-            "return (unsigned long)Get_module_base()+offset;",
-            "return (kaddr)_dyld_get_image_vmaddr_slide(0) + offset;"
+            "kaddr getRealOffset(kaddr offset){\n    return (unsigned long)Get_module_base()+offset;\n}",
+            safe_base
         )
 
-        # چاککردنی obbbbl بۆ ئەوەی هەمیشە ئۆفسێتی TW 4.7.0 بگەڕێنێتەوە
+        # ئۆفسێتی GUObjectArray بۆ TW 4.7.0
         eng = eng.replace(
             "if([BundID containsString:@\"com.tencent.ig\"]){",
             "return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@\"com.tencent.ig\"]){"
         )
 
-        # چاککردنی GetGNames بۆ ئەوەی هەمیشە ئۆفسێتی TW 4.7.0 بگەڕێنێتەوە
-        gn_fix = """auto fn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
-        if (fn) { TNameEntryArray *r = fn(); if (Tools::IsPtrValid(r)) return r; }
-        uintptr_t gnData = getRealOffset(0x10AD408F0);
-        if (Tools::IsPtrValid((void*)gnData)) { return *(TNameEntryArray**)gnData; }
+        # خوێندنەوەی پارێزراوی GNames بەبێ بانگکردنی فەنکشنی کراشکەر
+        gn_fix = """uintptr_t gnData = getRealOffset(0x10AD408F0);
+        if (Tools::IsPtrValid((void*)gnData)) {
+            TNameEntryArray *res = *(TNameEntryArray**)gnData;
+            if (Tools::IsPtrValid(res)) return res;
+        }
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace("if([BundID containsString:@\"ig\"]){", gn_fix)
 
-        # چاککردنی GetFullWorld بۆ خوێندنەوەی GWorldـی TW 4.7.0
+        # خوێندنەوەی پارێزراوی GWorld بەبێ بانگکردنی فەنکشنی کراشکەر
         gw_fix = """UWorld *GetFullWorld()
         {
             uintptr_t dataAddr = getRealOffset(0x10B196400);
             if (Tools::IsPtrValid((void *)dataAddr)) {
                 UWorld *w = *(UWorld **)dataAddr;
-                if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
-            }
-            auto fn = (UWorld *(*)())getRealOffset(0x1022EF72C);
-            if (fn) {
-                UWorld *w = fn();
                 if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
             }
             if(GWorldNum == 0) {"""
@@ -85,8 +95,8 @@ jobs:
         update_fn = """void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
             glWidth = ScreenWidth; glHeight = ScreenHeight;
             screenWidth = ScreenWidth; screenHeight = ScreenHeight;
-            if (!FName::GNames) FName::GNames = GetGNames();
-            if (!UObject::GUObjectArray) UObject::GUObjectArray = (FUObjectArray *)obbbbl();
+            if (!Tools::IsPtrValid(FName::GNames)) FName::GNames = GetGNames();
+            if (!Tools::IsPtrValid(UObject::GUObjectArray)) UObject::GUObjectArray = (FUObjectArray *)obbbbl();
             UWorld *world = GetFullWorld();
             if (!Tools::IsPtrValid(world)) { g_LocalPlayer = nullptr; g_PlayerController = nullptr; g_LocalController = nullptr; return; }
             UNetDriver *NetDriver = world->NetDriver;
