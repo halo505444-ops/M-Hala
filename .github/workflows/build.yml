@@ -14,14 +14,17 @@ jobs:
       uses: actions/checkout@v4
 
     - name: Extract Project
-      run: unzip -q project.zip
+      run: |
+        mkdir -p src
+        unzip -q project.zip -d src
+        ls -la src/project.zip
 
     - name: List Schemes
-      run: xcodebuild -list -project HMOOD_FUCK_MAX.xcodeproj
+      run: xcodebuild -list -project src/project.zip/HMOOD_FUCK_MAX.xcodeproj
 
     - name: Build Dylib
       run: |
-        xcodebuild -project HMOOD_FUCK_MAX.xcodeproj \
+        xcodebuild -project src/project.zip/HMOOD_FUCK_MAX.xcodeproj \
         -scheme HMOOD \
         -configuration Release \
         -sdk iphoneos \
