@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Stable
+name: Build MAMAHALA TW 4.7 Working
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (TW 4.7.0 Anti-Crash)
+    - name: Extract & Patch Project (TW 4.7.0 Full Fix)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -44,41 +44,44 @@ jobs:
         EOF
         python3 fix_title.py
 
-        # ٣. چالاککردنی IsLogin و چاککردنی GetFullWorld بۆ TW 4.7.0 بەبێ کراش
+        # ٣. چاککردنی GetFullWorld بۆ بەکارهێنانی GWorld Function + GWorld Data
         cat << 'EOF' > fix_engine.py
         import re
         with open("HMOOD/Engine.mm", "r") as f:
             eng = f.read()
 
-        # گۆڕینی GetFullWorld بۆ ئۆفسێتی ڕاستەوخۆی GWorld_Data (0x10B196400) لە TW 4.7.0
         old_world = r'UWorld\s*\*GetFullWorld\(\)[\s\S]*?return 0;\s*\}'
         new_world = '''UWorld *GetFullWorld()
         {
             NSDictionary *infoDictionary = [[NSBundle mainBundle] infoDictionary];
             NSString *BundID = [infoDictionary objectForKey:@"CFBundleIdentifier"];
-            uintptr_t gworldAddr = 0;
             if ([BundID containsString:@"rekoo"]) {
-                gworldAddr = getRealOffset(0x10B196400);
+                auto fn = (UWorld *(*)())getRealOffset(0x1022EF72C);
+                if (fn) {
+                    UWorld *w = fn();
+                    if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
+                }
+                uintptr_t dataAddr = getRealOffset(0x10B196400);
+                if (Tools::IsPtrValid((void *)dataAddr)) {
+                    UWorld *w = *(UWorld **)dataAddr;
+                    if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
+                }
             } else if ([BundID containsString:@"kr"]) {
-                gworldAddr = getRealOffset(0x10ACEC620);
-            }
-            if (Tools::IsPtrValid((void *)gworldAddr)) {
-                UWorld *world = *(UWorld **)gworldAddr;
-                if (Tools::IsPtrValid(world)) {
-                    GEWorld = world;
-                    return world;
+                auto fn = (UWorld *(*)())getRealOffset(0x1021CBFD0);
+                if (fn) {
+                    UWorld *w = fn();
+                    if (Tools::IsPtrValid(w)) { GEWorld = w; return w; }
                 }
             }
             return nullptr;
         }'''
         eng = re.sub(old_world, new_world, eng, count=1)
 
-        # پاراستنی getActorsSafe لە کراش
+        # گەڕانەوە بۆ 0xa0 بۆ Actors
         eng = eng.replace('if (!PersistentLevel)', 'if (!Tools::IsPtrValid(PersistentLevel))')
         eng = eng.replace('if (!World)', 'if (!Tools::IsPtrValid(World))')
-        eng = eng.replace('PersistentLevel + 0xa0', 'PersistentLevel + 0xa8')
 
-        # پاراستنی VTable Hookـەکانی ناو یاری کە لە 4.7ـدا جیاوازن
+        # ناچالاککردنی هووکی کۆنی hk_Broadcast تا کراش نەکات
         eng = eng.replace('int its = 1002;', 'int its = -1;')
         eng = eng.replace('if (VTable && ( VTable[its] != hk_Broadcast))', 'if (its > 0 && Tools::IsPtrValid(VTable) && (VTable[its] != hk_Broadcast))')
 
