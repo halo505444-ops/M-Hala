@@ -1,4 +1,4 @@
-name: Build Dylib
+name: Build MAMAHALA TW 4.7 Final
 
 on:
   push:
@@ -13,10 +13,31 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract Project
+    - name: Extract & Patch Project
       run: |
         mkdir -p src
         unzip -q project.zip -d src
+        cd src/project.zip
+
+        # ١. گۆڕینی ناوەکان بۆ MAMAHALA و تێلیگرام بۆ @Mama_Hala0
+        find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD VIP/MAMAHALA/g' {} +
+        find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD_FUCK_MAX/MAMAHALA/g' {} +
+        find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD/MAMAHALA/g' {} +
+        sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
+
+        # ٢. چالاککردنی IsLogin بە شێوەی هەمیشەیی تا ESP و Aimbot کار بکەن
+        find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
+        find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
+
+        # ٣. نوێکردنەوەی ئۆفسێتەکانی TW 4.7.0 (rekoo)
+        sed -i '' 's/0x10A545580/0x10AF7CE68/g' HMOOD/Engine.mm
+        sed -i '' 's/0x104D78AE0/0x10553879C/g' HMOOD/Engine.mm
+
+        # ٤. نوێکردنەوەی ئۆفسێتەکانی KR و VNG بۆ 4.7.0
+        sed -i '' 's/0x10A566580/0x10AAD3898/g' HMOOD/Engine.mm
+        sed -i '' 's/0x104D9FA14/0x10522AC98/g' HMOOD/Engine.mm
+        sed -i '' 's/0x10A205B00/0x10AAAC2E8/g' HMOOD/Engine.mm
+        sed -i '' 's/0x104B1AE24/0x105231F04/g' HMOOD/Engine.mm
 
     - name: Build Dylib
       run: |
@@ -29,15 +50,17 @@ jobs:
         CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO \
         CODE_SIGN_IDENTITY="" \
+        SYMROOT=$PWD/build_out \
         build
 
-    - name: Collect Dylib
+    - name: Collect MAMAHALA Dylib
       run: |
         mkdir -p output
-        find ~/Library/Developer/Xcode/DerivedData -name "*.dylib" -exec cp {} output/ \;
+        find build_out -type f \( -name "*.dylib" -o -perm +111 \) -exec cp {} output/MAMAHALA.dylib \;
+        ls -lh output/
 
-    - name: Upload Dylib
+    - name: Upload MAMAHALA Dylib
       uses: actions/upload-artifact@v4
       with:
-        name: M-Hala-Dylib
-        path: output/*.dylib
+        name: MAMAHALA-TW-4.7-Dylib
+        path: output/MAMAHALA.dylib
