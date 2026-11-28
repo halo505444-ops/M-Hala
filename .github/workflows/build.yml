@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Final Stable
+name: Build MAMAHALA TW 4.7 Full ESP & Aimbot
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (TW 4.7.0 Safe ESP & Aimbot)
+    - name: Extract & Patch Project (TW 4.7.0 Offsets + ESP + Aimbot)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -36,7 +36,7 @@ jobs:
             f.write(code)
         '
 
-        # ٣. چاککردنی Engine.mm بە شێوەی سەلامەت و بێ کراش
+        # ٣. چاککردنی Engine.mm بۆ خوێندنەوەی تەواوی ئۆفسێتەکانی TW 4.7.0 و کارپێکردنی ESP و Aimbot
         python3 -c '
         import re
         with open("HMOOD/Engine.mm", "r") as f:
@@ -45,7 +45,7 @@ jobs:
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n"
         eng = headers + eng
 
-        # فەنکشنی SafeRead بۆ خوێندنەوەی بیرگە بەبێ کراش + دۆزینەوەی Base Addressـی یارییەکە
+        # فەنکشنی SafeRead بۆ خوێندنەوەی بیرگە بەبێ کراش + دۆزینەوەی Base Addressـی باینەریی یارییەکە
         safe_mem = """template<typename T>
         T SafeRead(uintptr_t addr) {
             T val{};
@@ -82,7 +82,7 @@ jobs:
             safe_mem
         )
 
-        # ناچالاککردنی هووکی کۆنی سەرەتای ئەپ (+load) تا لە سەرەتادا هەرگیز کراش نەکات
+        # ناچالاککردنی هووکی کۆنی سەرەتای ئەپ تا کراش نەکات
         old_rtl = r"void\s*\*RTL_language\(\)\{[\s\S]*?return 0;\s*\}"
         new_rtl = "void *RTL_language() { return 0; }"
         eng = re.sub(old_rtl, new_rtl, eng, count=1)
@@ -93,13 +93,18 @@ jobs:
             "return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@\"com.tencent.ig\"]){"
         )
 
-        # خوێندنەوەی پارێزراوی GNames
+        # خوێندنەوەی GNames بۆ TW 4.7.0 (Data + Function)
         gn_fix = """uintptr_t gnPtr = SafeRead<uintptr_t>(getRealOffset(0x10AD408F0));
         if (IsValidAddr(gnPtr)) return (TNameEntryArray*)gnPtr;
+        auto gnFn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
+        if (gnFn) {
+            TNameEntryArray *res = gnFn();
+            if (IsValidAddr((uintptr_t)res)) return res;
+        }
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace("if([BundID containsString:@\"ig\"]){", gn_fix)
 
-        # خوێندنەوەی پارێزراوی GWorld
+        # خوێندنەوەی GWorld بۆ TW 4.7.0 (Data + Function)
         gw_fix = """UWorld *GetFullWorld()
         {
             uintptr_t wPtr = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
@@ -107,18 +112,26 @@ jobs:
                 GEWorld = (UWorld *)wPtr;
                 return GEWorld;
             }
+            auto gwFn = (UWorld *(*)())getRealOffset(0x1022EF72C);
+            if (gwFn) {
+                UWorld *w = gwFn();
+                if (IsValidAddr((uintptr_t)w)) {
+                    GEWorld = w;
+                    return w;
+                }
+            }
             return nullptr;
             if(GWorldNum == 0) {"""
         eng = eng.replace("UWorld *GetFullWorld()\n{\n    if(GWorldNum == 0) {", gw_fix)
         eng = eng.replace("UWorld *GetFullWorld()\r\n{\r\n    if(GWorldNum == 0) {", gw_fix)
 
-        # چاککردنی getActorsSafe تا بە شێوەی پارێزراو یاریزانەکان بهێنێت و کراش نەکات
+        # چاککردنی getActorsSafe بۆ دۆزینەوەی هەموو یاریزانەکان و بۆتەکان بە سەلامەتی
         old_actors = r"std::vector<AActor\s*\*>\s*getActorsSafe\(\)\s*\{[\s\S]*?return actors;\s*\}"
         new_actors = """std::vector<AActor *> getActorsSafe() {
             std::vector<AActor *> actors;
             UWorld *World = GetFullWorld();
             if (!IsValidAddr((uintptr_t)World)) return actors;
-            uintptr_t levelPtr = SafeRead<uintptr_t>((uintptr_t)World + offsetof(UWorld, PersistentLevel));
+            uintptr_t levelPtr = SafeRead<uintptr_t>((uintptr_t)&World->PersistentLevel);
             if (!IsValidAddr(levelPtr)) return actors;
             uintptr_t dataPtr = SafeRead<uintptr_t>(levelPtr + 0xa0);
             int32_t count = SafeRead<int32_t>(levelPtr + 0xa8);
@@ -137,7 +150,7 @@ jobs:
         }"""
         eng = re.sub(old_actors, new_actors, eng, count=1)
 
-        # نوێکردنەوەی پۆینتەرەکان و بانگکردنی Drawesp لە ناو Metal
+        # نوێکردنەوەی پۆینتەرەکان و بانگکردنی Drawesp و Aimbot لە ناو Metal
         update_fn = """void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
             glWidth = ScreenWidth; glHeight = ScreenHeight;
             screenWidth = ScreenWidth; screenHeight = ScreenHeight;
@@ -148,11 +161,13 @@ jobs:
             }
             UWorld *world = GetFullWorld();
             if (!IsValidAddr((uintptr_t)world)) { g_LocalPlayer = nullptr; g_PlayerController = nullptr; g_LocalController = nullptr; return; }
-            uintptr_t netDriverPtr = SafeRead<uintptr_t>((uintptr_t)world + offsetof(UWorld, NetDriver));
+            uintptr_t netDriverPtr = SafeRead<uintptr_t>((uintptr_t)&world->NetDriver);
             if (IsValidAddr(netDriverPtr)) {
-                uintptr_t connPtr = SafeRead<uintptr_t>(netDriverPtr + offsetof(UNetDriver, ServerConnection));
+                UNetDriver *NetDriver = (UNetDriver *)netDriverPtr;
+                uintptr_t connPtr = SafeRead<uintptr_t>((uintptr_t)&NetDriver->ServerConnection);
                 if (IsValidAddr(connPtr)) {
-                    uintptr_t pcPtr = SafeRead<uintptr_t>(connPtr + offsetof(UNetConnection, PlayerController));
+                    UNetConnection *ServerConnection = (UNetConnection *)connPtr;
+                    uintptr_t pcPtr = SafeRead<uintptr_t>((uintptr_t)&ServerConnection->PlayerController);
                     if (IsValidAddr(pcPtr)) {
                         g_PlayerController = (ASTExtraPlayerController *)pcPtr;
                         g_LocalController = g_PlayerController;
@@ -162,16 +177,21 @@ jobs:
             if (IsValidAddr((uintptr_t)g_PlayerController) && IsValidAddr((uintptr_t)FName::GNames) && IsValidAddr((uintptr_t)UObject::GUObjectArray)) {
                 std::vector<ASTExtraPlayerCharacter *> players;
                 GetAllActors(players);
-                int32_t myKey = SafeRead<int32_t>((uintptr_t)g_PlayerController + offsetof(AController, PlayerKey));
+                int32_t myKey = SafeRead<int32_t>((uintptr_t)&g_PlayerController->PlayerKey);
                 for (auto *actor : players) {
                     if (IsValidAddr((uintptr_t)actor)) {
-                        int32_t actorKey = SafeRead<int32_t>((uintptr_t)actor + offsetof(ASTExtraPlayerCharacter, PlayerKey));
+                        int32_t actorKey = SafeRead<int32_t>((uintptr_t)&actor->PlayerKey);
                         if (actorKey != 0 && actorKey == myKey) {
                             g_LocalPlayer = actor;
                             break;
                         }
                     }
                 }
+            }
+            if (IsValidAddr((uintptr_t)g_LocalPlayer) && IsValidAddr((uintptr_t)g_PlayerController)) {
+                ApplyMemoryReferenceOptions(g_LocalPlayer, g_PlayerController);
+                UpdateAutoFire(g_LocalPlayer, g_PlayerController);
+                CaptureWorldEsp(g_LocalPlayer, g_PlayerController);
             }
         }
         - (void)drawInMTKView:(MTKView*)view"""
@@ -183,6 +203,12 @@ jobs:
         new_draw = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
         if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
             Drawesp();
+        }
+        if (MenDeal) {
+            char status[160];
+            snprintf(status, sizeof(status), "TW 4.7 | GN:%p | GO:%p | GW:%p | LP:%p",
+                     (void*)FName::GNames, (void*)UObject::GUObjectArray, (void*)GEWorld, (void*)g_LocalPlayer);
+            ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
         }"""
         eng = eng.replace(old_draw, new_draw)
 
