@@ -25,15 +25,33 @@ jobs:
         find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD/MAMAHALA/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. چالاککردنی IsLogin بە شێوەی هەمیشەیی تا ESP و Aimbot کار بکەن
+        # ٢. لابردنی وێنەی HMOOD VIP لە سەرەوە و نووسینی MAMAHALA بە فۆنتێکی گەورە
+        python3 -c '
+        with open("HMOOD/Menu.mm", "r") as f:
+            code = f.read()
+        old_block = """        Reference& brand = artwork(1);
+        if (brand.texture) {
+            const float width = 610.f, height = width * brand.h / brand.w;
+            c.dl->AddImage((__bridge ImTextureID)brand.texture, c.p(220, 27), c.p(220 + width, 27 + height),
+                           {0, 0}, {1, 1}, IM_COL32(225, 227, 232, 255));
+        } else {"""
+        new_block = """        if (false) {"""
+        code = code.replace(old_block, new_block)
+        code = code.replace("const float titleSize = 44.f;", "const float titleSize = 54.f;")
+        code = code.replace("c.text(540.f - textWidth * .5f, 60, \"MAMAHALA\", titleSize, White);", "c.text(560.f - textWidth * .5f + 2.f, 54.f, \"MAMAHALA\", titleSize, Red); c.text(560.f - textWidth * .5f, 52.f, \"MAMAHALA\", titleSize, White);")
+        with open("HMOOD/Menu.mm", "w") as f:
+            f.write(code)
+        '
+
+        # ٣. چالاککردنی IsLogin بە شێوەی هەمیشەیی تا ESP و Aimbot کار بکەن
         find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
         find HMOOD -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
 
-        # ٣. نوێکردنەوەی ئۆفسێتەکانی TW 4.7.0 (rekoo)
+        # ٤. نوێکردنەوەی ئۆفسێتەکانی TW 4.7.0 (rekoo)
         sed -i '' 's/0x10A545580/0x10AF7CE68/g' HMOOD/Engine.mm
         sed -i '' 's/0x104D78AE0/0x10553879C/g' HMOOD/Engine.mm
 
-        # ٤. نوێکردنەوەی ئۆفسێتەکانی KR و VNG بۆ 4.7.0
+        # ٥. نوێکردنەوەی ئۆفسێتەکانی KR و VNG بۆ 4.7.0
         sed -i '' 's/0x10A566580/0x10AAD3898/g' HMOOD/Engine.mm
         sed -i '' 's/0x104D9FA14/0x10522AC98/g' HMOOD/Engine.mm
         sed -i '' 's/0x10A205B00/0x10AAAC2E8/g' HMOOD/Engine.mm
