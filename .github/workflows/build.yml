@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 BlackScreen & Crash Fix
+name: Build MAMAHALA TW 4.7 Clear Screen & ESP
 
 on:
   push:
@@ -24,43 +24,29 @@ jobs:
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. هێشتنەوەی سۆنیک و نووسینی MAMAHALA بە لاری لە تەنیشتی
+        # ٢. هێشتنەوەی سۆنیک و نووسینی MAMAHALA بە c.textـی خودی مێنۆکە تا شاشە ڕەش نەبێت
         python3 - << 'MENUEOF'
         import re
         with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
             code = f.read()
 
         banner_pattern = r"Reference&\s+\w+\s*=\s*artwork\(2\);[\s\S]*?c\.image\([^\)]+\);"
-        italic_title = """{
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                ImFont* fnt = ImGui::GetFont();
-                const float titleSize = 60.f;
+        clean_title = """{
+                const float titleSize = 58.f;
                 const char* brandTxt = "MAMAHALA";
-                float startX = ImGui::GetWindowPos().x + 425.f;
-                float startY = ImGui::GetWindowPos().y + 42.f;
-                float skewFactor = 0.28f;
-
-                int vtx1 = dl->VtxBuffer.Size;
-                dl->AddText(fnt, titleSize, ImVec2(startX + 3.f, startY + 3.f), IM_COL32(220, 20, 45, 255), brandTxt);
-                for (int i = vtx1; i < dl->VtxBuffer.Size; i++) {
-                    float dy = dl->VtxBuffer[i].pos.y - (startY + 3.f);
-                    dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
-                }
-
-                int vtx2 = dl->VtxBuffer.Size;
-                dl->AddText(fnt, titleSize, ImVec2(startX, startY), IM_COL32(255, 255, 255, 255), brandTxt);
-                for (int i = vtx2; i < dl->VtxBuffer.Size; i++) {
-                    float dy = dl->VtxBuffer[i].pos.y - startY;
-                    dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
-                }
+                float startX = 435.f;
+                float startY = 48.f;
+                c.text(startX + 4.f, startY + 4.f, brandTxt, titleSize, IM_COL32(15, 0, 0, 230));
+                c.text(startX + 2.f, startY + 2.f, brandTxt, titleSize, IM_COL32(230, 20, 45, 255));
+                c.text(startX, startY, brandTxt, titleSize, White);
             }"""
-        code = re.sub(banner_pattern, italic_title, code, count=1)
+        code = re.sub(banner_pattern, clean_title, code, count=1)
 
         with open("HMOOD/Menu.mm", "w", encoding="utf-8") as f:
             f.write(code)
         MENUEOF
 
-        # ٣. چاککردنی Engine.mm: هێشتنەوەی Metal و ناچالاککردنی هووکە کۆنەکانی بیرگە
+        # ٣. چاککردنی Engine.mm: هێشتنەوەی Metal و کارپێکردنی ESP Only بێ کراش
         python3 - << 'PYEOF'
         import re, sys
 
@@ -70,7 +56,6 @@ jobs:
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <math.h>\n"
         eng = headers + eng
 
-        # ناچالاککردنی هەر بانگکردنێکی هووکی کۆن لەناو RTL_language (وەک hook یان MSHookFunction یان DobbyHook) بەبێ دەستکاریکردنی Metal
         def clean_rtl(match):
             block = match.group(0)
             block = re.sub(r"^.*(?:MSHookFunction|DobbyHook|Hook|vm_write|mprotect|mach_vm_protect).*$", "// disabled old 4.6 hook", block, flags=re.MULTILINE)
