@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Clean Compile
+name: Build MAMAHALA TW 4.7 Screen Fixed
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
         unzip -q project.zip -d src
         cd src/project.zip
 
-        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان (بەبێ تێکدانی ناوی کلاس و هێدەرەکان)
+        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
@@ -60,7 +60,7 @@ jobs:
             f.write(code)
         MENUEOF
 
-        # ٣. پاتچکردنی Engine.mm بە دڵنیایی لە ناوی گۆڕاوەکان تا هەرگیز هەڵەی کۆمپایڵ نەدات
+        # ٣. پاتچکردنی Engine.mm بەبێ دەستکاریکردنی RTL_language تا شاشەکە ڕەش نەبێت
         python3 - << 'PYEOF'
         import re, sys
 
@@ -69,8 +69,6 @@ jobs:
 
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <math.h>\n"
         eng = headers + eng
-
-        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
         safe_esp_core = """
         template<typename T>
