@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Screen Fixed
+name: Build MAMAHALA TW 4.7 BlackScreen & Crash Fix
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
         unzip -q project.zip -d src
         cd src/project.zip
 
-        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان
+        # ١. گۆڕینی تێکستە بینراوەکان و لینکەکان
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
@@ -60,7 +60,7 @@ jobs:
             f.write(code)
         MENUEOF
 
-        # ٣. پاتچکردنی Engine.mm بەبێ دەستکاریکردنی RTL_language تا شاشەکە ڕەش نەبێت
+        # ٣. چاککردنی Engine.mm: هێشتنەوەی Metal و ناچالاککردنی هووکە کۆنەکانی بیرگە
         python3 - << 'PYEOF'
         import re, sys
 
@@ -69,6 +69,14 @@ jobs:
 
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <math.h>\n"
         eng = headers + eng
+
+        # ناچالاککردنی هەر بانگکردنێکی هووکی کۆن لەناو RTL_language (وەک hook یان MSHookFunction یان DobbyHook) بەبێ دەستکاریکردنی Metal
+        def clean_rtl(match):
+            block = match.group(0)
+            block = re.sub(r"^.*(?:MSHookFunction|DobbyHook|Hook|vm_write|mprotect|mach_vm_protect).*$", "// disabled old 4.6 hook", block, flags=re.MULTILINE)
+            return block
+
+        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", clean_rtl, eng, count=1)
 
         safe_esp_core = """
         template<typename T>
