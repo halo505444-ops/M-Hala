@@ -36,17 +36,17 @@ jobs:
             f.write(code)
         '
 
-        # ٣. دروستکردنی سکریپتی چاککردنی Engine.mm بەبێ کێشەی فەراغی YAML
-        python3 -c '
-        script = """import re, sys
+        # ٣. نووسینی سکریپتی Engine.mm بەبێ هیچ کێشەیەکی کۆتەیشن و فەراغ
+        python3 - << 'PYEOF'
+        import re, sys
 
         with open("HMOOD/Engine.mm", "r", encoding="utf-8", errors="ignore") as f:
             eng = f.read()
 
-        headers = "#import <mach-o/dyld.h>\\n#import <mach/mach.h>\\n"
+        headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n"
         eng = headers + eng
 
-        safe_mem = '''template<typename T>
+        safe_mem = """template<typename T>
         T SafeRead(uintptr_t addr) {
             T val{};
             if (addr < 0x100000000 || addr > 0x3000000000) return val;
@@ -76,31 +76,31 @@ jobs:
                 }
             }
             return gameSlide + offset;
-        }'''
+        }"""
 
-        eng, n1 = re.subn(r"kaddr\\s+getRealOffset\\s*\\(\\s*kaddr\\s+offset\\s*\\)\\s*\\{[^}]*\\}", safe_mem, eng, count=1)
+        eng, n1 = re.subn(r"kaddr\s+getRealOffset\s*\(\s*kaddr\s+offset\s*\)\s*\{[^}]*\}", safe_mem, eng, count=1)
         if n1 == 0:
             print("ERROR: Could not patch getRealOffset")
             sys.exit(1)
 
-        eng = re.sub(r"void\\s*\\*\\s*RTL_language\\s*\\(\\s*\\)\\s*\\{[\\s\\S]*?return\\s+0\\s*;\\s*\\}", "void *RTL_language() { return 0; }", eng, count=1)
+        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
         eng = eng.replace(
-            "if([BundID containsString:@\\"com.tencent.ig\\"]){",
-            "return getRealOffset(0x10AF7CE68);\\n  if([BundID containsString:@\\"com.tencent.ig\\"]){"
+            'if([BundID containsString:@"com.tencent.ig"]){',
+            'return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@"com.tencent.ig"]){'
         )
 
-        gn_fix = '''uintptr_t gnPtr = SafeRead<uintptr_t>(getRealOffset(0x10AD408F0));
+        gn_fix = """uintptr_t gnPtr = SafeRead<uintptr_t>(getRealOffset(0x10AD408F0));
         if (IsValidAddr(gnPtr)) return (TNameEntryArray*)gnPtr;
         auto gnFn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
         if (gnFn) {
             TNameEntryArray *res = gnFn();
             if (IsValidAddr((uintptr_t)res)) return res;
         }
-        if([BundID containsString:@"ig"]){'''
-        eng = eng.replace("if([BundID containsString:@\\"ig\\"]){", gn_fix)
+        if([BundID containsString:@"ig"]){"""
+        eng = eng.replace('if([BundID containsString:@"ig"]){', gn_fix)
 
-        gw_fix = '''UWorld *GetFullWorld()
+        gw_fix = """UWorld *GetFullWorld()
         {
             uintptr_t wPtr = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
             if (IsValidAddr(wPtr)) {
@@ -116,14 +116,14 @@ jobs:
                 }
             }
             return nullptr;
-            if(GWorldNum == 0) {'''
-        eng, n3 = re.subn(r"UWorld\\s*\\*\\s*GetFullWorld\\s*\\(\\s*\\)\\s*\\{\\s*if\\s*\\(\\s*GWorldNum\\s*==\\s*0\\s*\\)\\s*\\{", gw_fix, eng, count=1)
+            if(GWorldNum == 0) {"""
+        eng, n3 = re.subn(r"UWorld\s*\*\s*GetFullWorld\s*\(\s*\)\s*\{\s*if\s*\(\s*GWorldNum\s*==\s*0\s*\)\s*\{", gw_fix, eng, count=1)
         if n3 == 0:
             print("ERROR: Could not patch GetFullWorld")
             sys.exit(1)
 
-        old_actors = r"std::vector<AActor\\s*\\*>\\s*getActorsSafe\\s*\\(\\s*\\)\\s*\\{[\\s\\S]*?return\\s+actors\\s*;\\s*\\}"
-        new_actors = '''std::vector<AActor *> getActorsSafe() {
+        old_actors = r"std::vector<AActor\s*\*>\s*getActorsSafe\s*\(\s*\)\s*\{[\s\S]*?return\s+actors\s*;\s*\}"
+        new_actors = """std::vector<AActor *> getActorsSafe() {
             std::vector<AActor *> actors;
             UWorld *World = GetFullWorld();
             if (!IsValidAddr((uintptr_t)World)) return actors;
@@ -143,10 +143,10 @@ jobs:
                 }
             }
             return actors;
-        }'''
+        }"""
         eng = re.sub(old_actors, new_actors, eng, count=1)
 
-        update_fn = '''void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
+        update_fn = """void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
             glWidth = ScreenWidth; glHeight = ScreenHeight;
             screenWidth = ScreenWidth; screenHeight = ScreenHeight;
             if (!IsValidAddr((uintptr_t)FName::GNames)) FName::GNames = GetGNames();
@@ -189,14 +189,14 @@ jobs:
                 CaptureWorldEsp(g_LocalPlayer, g_PlayerController);
             }
         }
-        - (void)drawInMTKView:(MTKView*)view'''
+        - (void)drawInMTKView:(MTKView*)view"""
 
-        eng, n4 = re.subn(r"-\\s*\\(\\s*void\\s*\\)\\s*drawInMTKView\\s*:\\s*\\(\\s*MTKView\\s*\\*\\s*\\)\\s*view", update_fn, eng, count=1)
+        eng, n4 = re.subn(r"-\s*\(\s*void\s*\)\s*drawInMTKView\s*:\s*\(\s*MTKView\s*\*\s*\)\s*view", update_fn, eng, count=1)
         if n4 == 0:
             print("ERROR: Could not patch drawInMTKView")
             sys.exit(1)
 
-        new_draw = '''UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
+        new_draw = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
         if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
             Drawesp();
         }
@@ -205,9 +205,9 @@ jobs:
             snprintf(status, sizeof(status), "TW 4.7 | GN:%p | GO:%p | GW:%p | LP:%p",
                      (void*)FName::GNames, (void*)UObject::GUObjectArray, (void*)GEWorld, (void*)g_LocalPlayer);
             ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
-        }'''
+        }"""
 
-        eng, n5 = re.subn(r"if\\s*\\(\\s*imgui::ESP\\s*\\|\\|\\s*Settings::Aimbot::Tick\\s*\\|\\|\\s*Enable\\s*\\)\\s*\\{\\s*Drawesp\\s*\\(\\s*\\)\\s*;\\s*\\}", new_draw, eng, count=1)
+        eng, n5 = re.subn(r"if\s*\(\s*imgui::ESP\s*\|\|\s*Settings::Aimbot::Tick\s*\|\|\s*Enable\s*\)\s*\{\s*Drawesp\s*\(\s*\)\s*;\s*\}", new_draw, eng, count=1)
         if n5 == 0:
             print("ERROR: Could not patch Drawesp call")
             sys.exit(1)
@@ -215,11 +215,7 @@ jobs:
         with open("HMOOD/Engine.mm", "w", encoding="utf-8") as f:
             f.write(eng)
         print("SUCCESS: Engine.mm patched completely!")
-        """
-        with open("patch_engine.py", "w") as f:
-            f.write(script)
-        '
-        python3 patch_engine.py
+        PYEOF
 
         # ٤. چالاککردنی IsLogin لە هەموو فایلەکاندا
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
