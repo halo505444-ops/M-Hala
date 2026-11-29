@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Sonic Italic ESP
+name: Build MAMAHALA TW 4.7 Clean Compile
 
 on:
   push:
@@ -13,48 +13,46 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (Sonic + Italic MAMAHALA + Safe ESP)
+    - name: Extract & Patch Project Safely
       run: |
         mkdir -p src
         unzip -q project.zip -d src
         cd src/project.zip
 
-        # ١. گۆڕینی ناوەکان بۆ MAMAHALA و تێلیگرام بۆ @Mama_Hala0
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD_FUCK_MAX/MAMAHALA/g' {} +
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD/MAMAHALA/g' {} +
+        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان (بەبێ تێکدانی ناوی کلاس و هێدەرەکان)
+        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
+        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. هێشتنەوەی وێنەی سۆنیک و نووسینی MAMAHALA بە لاری (Italic/Skewed) لە تەنیشتی
+        # ٢. هێشتنەوەی سۆنیک و نووسینی MAMAHALA بە لاری لە تەنیشتی
         python3 - << 'MENUEOF'
         import re
         with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
             code = f.read()
 
-        # لابردنی تەنها بانەری دووەم (HMOOD VIP) و دانانی تێکستی لاری MAMAHALA لە تەنیشت سۆنیکەکە
         banner_pattern = r"Reference&\s+\w+\s*=\s*artwork\(2\);[\s\S]*?c\.image\([^\)]+\);"
         italic_title = """{
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 ImFont* fnt = ImGui::GetFont();
-                const float titleSize = 62.f;
+                const float titleSize = 60.f;
                 const char* brandTxt = "MAMAHALA";
                 float startX = ImGui::GetWindowPos().x + 425.f;
                 float startY = ImGui::GetWindowPos().y + 42.f;
-                float skewFactor = 0.28f; // ڕێژەی لاربوونی پیتەکان بەرەو لای ڕاست
+                float skewFactor = 0.28f;
 
-                auto DrawSkewedText = [&](float x, float y, ImU32 col) {
-                    int vtxStart = dl->VtxBuffer.Size;
-                    dl->AddText(fnt, titleSize, ImVec2(x, y), col, brandTxt);
-                    int vtxEnd = dl->VtxBuffer.Size;
-                    for (int i = vtxStart; i < vtxEnd; i++) {
-                        float dy = dl->VtxBuffer[i].pos.y - y;
-                        dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
-                    }
-                };
+                int vtx1 = dl->VtxBuffer.Size;
+                dl->AddText(fnt, titleSize, ImVec2(startX + 3.f, startY + 3.f), IM_COL32(220, 20, 45, 255), brandTxt);
+                for (int i = vtx1; i < dl->VtxBuffer.Size; i++) {
+                    float dy = dl->VtxBuffer[i].pos.y - (startY + 3.f);
+                    dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
+                }
 
-                // سێبەری ڕەش و سوور + نووسینی سپی بە لاری
-                DrawSkewedText(startX + 4.f, startY + 4.f, IM_COL32(10, 0, 0, 240));
-                DrawSkewedText(startX + 2.f, startY + 2.f, IM_COL32(230, 20, 45, 255));
-                DrawSkewedText(startX, startY, IM_COL32(255, 255, 255, 255));
+                int vtx2 = dl->VtxBuffer.Size;
+                dl->AddText(fnt, titleSize, ImVec2(startX, startY), IM_COL32(255, 255, 255, 255), brandTxt);
+                for (int i = vtx2; i < dl->VtxBuffer.Size; i++) {
+                    float dy = dl->VtxBuffer[i].pos.y - startY;
+                    dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
+                }
             }"""
         code = re.sub(banner_pattern, italic_title, code, count=1)
 
@@ -62,7 +60,7 @@ jobs:
             f.write(code)
         MENUEOF
 
-        # ٣. بزوێنەری خوێندنەوەی پارێزراوی ESP بۆ TW 4.7.0 لەناو Engine.mm
+        # ٣. پاتچکردنی Engine.mm بە دڵنیایی لە ناوی گۆڕاوەکان تا هەرگیز هەڵەی کۆمپایڵ نەدات
         python3 - << 'PYEOF'
         import re, sys
 
@@ -248,21 +246,15 @@ jobs:
                     float boxW = boxH * 0.52f;
                     ImU32 col = IM_COL32(255, 50, 80, 255);
 
-                    if (imgui::Box) {
-                        draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
-                    }
-                    if (imgui::Line) {
-                        draw->AddLine(ImVec2(ScreenW * 0.5f, 0.f), ImVec2(sHead.x, sHead.y), col, 1.2f);
-                    }
-                    if (imgui::Health) {
-                        float hpRatio = health / maxHealth;
-                        draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
-                    }
-                    if (imgui::Distance) {
-                        char distTxt[32];
-                        snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
-                        draw->AddText(ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
-                    }
+                    draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
+                    draw->AddLine(ImVec2(ScreenW * 0.5f, 0.f), ImVec2(sHead.x, sHead.y), col, 1.2f);
+
+                    float hpRatio = health / maxHealth;
+                    draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
+
+                    char distTxt[32];
+                    snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
+                    draw->AddText(ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
                 }
             }
             g_SafeEnemyCount = foundEnemies;
@@ -314,6 +306,8 @@ jobs:
         CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO \
         CODE_SIGN_IDENTITY="" \
+        OTHER_CFLAGS="-w" \
+        OTHER_CPLUSPLUSFLAGS="-w" \
         SYMROOT=$PWD/build_out \
         build
 
