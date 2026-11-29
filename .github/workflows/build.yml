@@ -46,7 +46,6 @@ jobs:
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <cmath>\n"
         eng = headers + eng
 
-        # لابردنی هووکی کۆنی VTable تا هیچ تێکچوون و کراشێک دروست نەکات
         eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
         safe_core = """
@@ -124,7 +123,6 @@ jobs:
             if (initTimer == 0) initTimer = ImGui::GetTime();
             if (ImGui::GetTime() - initTimer < 6.0) return;
 
-            // ١. دۆزینەوەی GWorld بۆ TW 4.7.0
             uintptr_t world = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
             if (!IsValidAddr(world)) {
                 g_SafeWorld = 0;
@@ -136,7 +134,6 @@ jobs:
             uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
             if (!IsValidAddr(pLevel)) return;
 
-            // ٢. دۆزینەوەی LocalPlayer و Camera لە ڕێگەی OwningGameInstance -> LocalPlayers[0] -> PlayerController
             uintptr_t gameInst = SafeRead<uintptr_t>(world + 0x180);
             if (!IsValidAddr(gameInst)) gameInst = SafeRead<uintptr_t>(world + 0x188);
             uintptr_t pc = 0;
@@ -174,13 +171,11 @@ jobs:
             }
             if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
 
-            // ٣. کێشانی بازنەی FOV ئەگەر چالاک بێت
             ImDrawList *draw = ImGui::GetBackgroundDrawList();
             if (Settings::Aimbot::SilentAimSettings::EnableFov && Cross > 0.f) {
                 draw->AddCircle(ImVec2(ScreenW * 0.5f, ScreenH * 0.5f), Cross, IM_COL32(255, 220, 0, 255), 64, 1.5f);
             }
 
-            // ٤. خوێندنەوەی لیستی یاریزانەکان بە SafeRead
             uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
             int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
             if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) {
@@ -193,13 +188,11 @@ jobs:
             float bestDist = (Cross > 0.f) ? Cross : 200.f;
             MVec3 bestTargetLoc{};
             bool hasTarget = false;
-            int enemyCount = 0;
 
             for (int i = 0; i < actorCount; i++) {
                 uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
                 if (!IsValidAddr(actor) || actor == localPawn) continue;
 
-                // پشکنینی ئەوەی ئایا یاریزانە (Health و TeamID)
                 float health = SafeRead<float>(actor + 0x9C8);
                 float maxHealth = SafeRead<float>(actor + 0x9CC);
                 if (maxHealth < 90.f || maxHealth > 250.f || health <= 0.f || health > maxHealth) continue;
@@ -219,7 +212,6 @@ jobs:
                 float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
                 if (distMeters > 450.f) continue;
 
-                enemyCount++;
                 MVec3 headPos = { pos.X, pos.Y, pos.Z + 75.f };
                 MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
                 ImVec2 sHead, sFoot;
@@ -247,7 +239,6 @@ jobs:
                     }
                 }
 
-                // Aimbot Target Selection
                 ImVec2 sAim;
                 MVec3 aimPos = { pos.X, pos.Y, pos.Z + 55.f };
                 if (SafeW2S(aimPos, camLoc, camRot, camFov, ScreenW, ScreenH, sAim)) {
@@ -260,7 +251,6 @@ jobs:
                 }
             }
 
-            // ٥. جێبەجێکردنی Aimbot ئەگەر چالاک بێت و ئامانج هەبێت
             if ((Settings::Aimbot::Tick || Enable) && hasTarget && IsValidAddr(localPawn)) {
                 MVec3 delta = { bestTargetLoc.X - camLoc.X, bestTargetLoc.Y - camLoc.Y, bestTargetLoc.Z - camLoc.Z };
                 float hyp = sqrtf(delta.X * delta.X + delta.Y * delta.Y);
@@ -280,20 +270,17 @@ jobs:
         if n1 == 0:
             sys.exit(1)
 
-        # ئۆفسێتی GUObjectArray بۆ TW 4.7.0
         eng = eng.replace(
             'if([BundID containsString:@"com.tencent.ig"]){',
             'return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@"com.tencent.ig"]){'
         )
 
-        # خوێندنەوەی پارێزراوی GNames
         gn_fix = """uintptr_t gnPtr = SafeRead<uintptr_t>(getRealOffset(0x10AD408F0));
         if (IsValidAddr(gnPtr)) return (TNameEntryArray*)gnPtr;
         return nullptr;
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace('if([BundID containsString:@"ig"]){', gn_fix)
 
-        # گۆڕینی بانگکردنی Drawesp() بۆ بزوێنەرە نوێیە بێ کراشەکە
         new_draw = """RunSafeTW47Engine(io.DisplaySize.x, io.DisplaySize.y);
         if (MenDeal) {
             char status[140];
@@ -325,13 +312,13 @@ jobs:
         CODE_SIGNING_REQUIRED=NO \
         CODE_SIGN_IDENTITY="" \
         SYMROOT=$PWD/build_out \
-        build | grep -E "error:|BUILD SUCCEEDED|BUILD FAILED" -C 2 || exit 1
+        build
 
     - name: Collect MAMAHALA Dylib
       run: |
         mkdir -p output
         find build_out -type f \( -name "*.dylib" -o -perm +111 \) -exec cp {} output/MAMAHALA.dylib \;
-        ls -lh output/
+        ls -la output/
 
     - name: Upload MAMAHALA Dylib
       uses: actions/upload-artifact@v4
