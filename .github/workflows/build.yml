@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Production
+name: Build MAMAHALA TW 4.7 Rebuilt Core
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project
+    - name: Extract & Patch Project (Standalone Safe ESP & Aimbot Core)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -25,31 +25,35 @@ jobs:
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
         # ٢. گۆڕینی لۆگۆی سەرەوە بۆ نووسینی MAMAHALA
-        python3 -c '
+        python3 - << 'MENUEOF'
         import re
-        with open("HMOOD/Menu.mm", "r") as f:
+        with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
             code = f.read()
         pattern = r"Reference&\s+brand\s*=\s*artwork\(1\);[\s\S]*?c\.text\(540\.f\s*-\s*textWidth\s*\*\s*\.5f,\s*60,\s*\"[^\"]+\",\s*titleSize,\s*White\);\s*\}"
         replacement = "{\n    const float titleSize = 54.f;\n    const float textWidth = ImGui::GetFont()->CalcTextSizeA(titleSize, FLT_MAX, 0, \"MAMAHALA\").x;\n    c.text(575.f - textWidth * .5f + 2.5f, 52.f, \"MAMAHALA\", titleSize, Red);\n    c.text(575.f - textWidth * .5f, 50.f, \"MAMAHALA\", titleSize, White);\n}"
         code = re.sub(pattern, replacement, code, count=1)
-        with open("HMOOD/Menu.mm", "w") as f:
+        with open("HMOOD/Menu.mm", "w", encoding="utf-8") as f:
             f.write(code)
-        '
+        MENUEOF
 
-        # ٣. نووسینی سکریپتی Engine.mm بەبێ هیچ کێشەیەکی کۆتەیشن و فەراغ
+        # ٣. دروستکردنی بزوێنەری سەربەخۆ و بێ کراش بۆ TW 4.7.0 لەناو Engine.mm
         python3 - << 'PYEOF'
         import re, sys
 
         with open("HMOOD/Engine.mm", "r", encoding="utf-8", errors="ignore") as f:
             eng = f.read()
 
-        headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n"
+        headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <cmath>\n"
         eng = headers + eng
 
-        safe_mem = """template<typename T>
+        # لابردنی هووکی کۆنی VTable تا هیچ تێکچوون و کراشێک دروست نەکات
+        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
+
+        safe_core = """
+        template<typename T>
         T SafeRead(uintptr_t addr) {
             T val{};
-            if (addr < 0x100000000 || addr > 0x3000000000) return val;
+            if (addr < 0x100000000 || addr > 0x4000000000) return val;
             vm_size_t outSize = 0;
             kern_return_t kr = vm_read_overwrite(mach_task_self(), (vm_address_t)addr, sizeof(T), (vm_address_t)&val, &outSize);
             if (kr != KERN_SUCCESS || outSize != sizeof(T)) return T{};
@@ -57,7 +61,7 @@ jobs:
         }
 
         bool IsValidAddr(uintptr_t addr) {
-            if (addr < 0x100000000 || addr > 0x3000000000) return false;
+            if (addr < 0x100000000 || addr > 0x4000000000) return false;
             uint8_t test = 0;
             vm_size_t outSize = 0;
             return vm_read_overwrite(mach_task_self(), (vm_address_t)addr, 1, (vm_address_t)&test, &outSize) == KERN_SUCCESS;
@@ -76,145 +80,233 @@ jobs:
                 }
             }
             return gameSlide + offset;
-        }"""
+        }
 
-        eng, n1 = re.subn(r"kaddr\s+getRealOffset\s*\(\s*kaddr\s+offset\s*\)\s*\{[^}]*\}", safe_mem, eng, count=1)
+        struct MVec3 { float X, Y, Z; };
+        struct MRot  { float Pitch, Yaw, Roll; };
+
+        static bool SafeW2S(MVec3 WorldLocation, MVec3 CamLoc, MRot CamRot, float FOV, float W, float H, ImVec2 &Out) {
+            float radPitch = CamRot.Pitch * (float)M_PI / 180.0f;
+            float radYaw   = CamRot.Yaw   * (float)M_PI / 180.0f;
+            float radRoll  = CamRot.Roll  * (float)M_PI / 180.0f;
+
+            float SP = sinf(radPitch), CP = cosf(radPitch);
+            float SY = sinf(radYaw),   CY = cosf(radYaw);
+            float SR = sinf(radRoll),  CR = cosf(radRoll);
+
+            MVec3 vAxisX = { CP * CY, CP * SY, SP };
+            MVec3 vAxisY = { SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP };
+            MVec3 vAxisZ = { -(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP };
+
+            MVec3 vDelta = { WorldLocation.X - CamLoc.X, WorldLocation.Y - CamLoc.Y, WorldLocation.Z - CamLoc.Z };
+            MVec3 vTransformed = {
+                vDelta.X * vAxisY.X + vDelta.Y * vAxisY.Y + vDelta.Z * vAxisY.Z,
+                vDelta.X * vAxisZ.X + vDelta.Y * vAxisZ.Y + vDelta.Z * vAxisZ.Z,
+                vDelta.X * vAxisX.X + vDelta.Y * vAxisX.Y + vDelta.Z * vAxisX.Z
+            };
+
+            if (vTransformed.Z < 1.0f) return false;
+            float ScreenCenterX = W * 0.5f;
+            float ScreenCenterY = H * 0.5f;
+            float fovTan = tanf(FOV * (float)M_PI / 360.0f);
+            if (fovTan <= 0.001f) fovTan = 1.0f;
+
+            Out.x = ScreenCenterX + vTransformed.X * (ScreenCenterX / fovTan) / vTransformed.Z;
+            Out.y = ScreenCenterY - vTransformed.Y * (ScreenCenterX / fovTan) / vTransformed.Z;
+            return (Out.x >= -100.f && Out.x <= W + 100.f && Out.y >= -100.f && Out.y <= H + 100.f);
+        }
+
+        static uintptr_t g_SafeWorld = 0;
+        static uintptr_t g_SafeLocalPawn = 0;
+
+        static void RunSafeTW47Engine(float ScreenW, float ScreenH) {
+            static double initTimer = 0;
+            if (initTimer == 0) initTimer = ImGui::GetTime();
+            if (ImGui::GetTime() - initTimer < 6.0) return;
+
+            // ١. دۆزینەوەی GWorld بۆ TW 4.7.0
+            uintptr_t world = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
+            if (!IsValidAddr(world)) {
+                g_SafeWorld = 0;
+                g_SafeLocalPawn = 0;
+                return;
+            }
+            g_SafeWorld = world;
+
+            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
+            if (!IsValidAddr(pLevel)) return;
+
+            // ٢. دۆزینەوەی LocalPlayer و Camera لە ڕێگەی OwningGameInstance -> LocalPlayers[0] -> PlayerController
+            uintptr_t gameInst = SafeRead<uintptr_t>(world + 0x180);
+            if (!IsValidAddr(gameInst)) gameInst = SafeRead<uintptr_t>(world + 0x188);
+            uintptr_t pc = 0;
+            if (IsValidAddr(gameInst)) {
+                uintptr_t lpArray = SafeRead<uintptr_t>(gameInst + 0x38);
+                uintptr_t localPlayer = SafeRead<uintptr_t>(lpArray);
+                if (IsValidAddr(localPlayer)) {
+                    pc = SafeRead<uintptr_t>(localPlayer + 0x30);
+                }
+            }
+            if (!IsValidAddr(pc)) {
+                uintptr_t netDriver = SafeRead<uintptr_t>(world + 0x38);
+                uintptr_t serverConn = SafeRead<uintptr_t>(netDriver + 0x78);
+                pc = SafeRead<uintptr_t>(serverConn + 0x30);
+            }
+            if (!IsValidAddr(pc)) return;
+
+            uintptr_t localPawn = SafeRead<uintptr_t>(pc + 0x330);
+            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x328);
+            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x338);
+            g_SafeLocalPawn = localPawn;
+
+            uintptr_t camMgr = SafeRead<uintptr_t>(pc + 0x348);
+            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x340);
+            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x350);
+            if (!IsValidAddr(camMgr)) return;
+
+            MVec3 camLoc = SafeRead<MVec3>(camMgr + 0x1010 + 0x10);
+            MRot  camRot = SafeRead<MRot>(camMgr + 0x1010 + 0x1C);
+            float camFov = SafeRead<float>(camMgr + 0x1010 + 0x28);
+            if (camFov < 10.f || camFov > 150.f) {
+                camLoc = SafeRead<MVec3>(camMgr + 0x1A10);
+                camRot = SafeRead<MRot>(camMgr + 0x1A1C);
+                camFov = SafeRead<float>(camMgr + 0x1A28);
+            }
+            if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
+
+            // ٣. کێشانی بازنەی FOV ئەگەر چالاک بێت
+            ImDrawList *draw = ImGui::GetBackgroundDrawList();
+            if (Settings::Aimbot::SilentAimSettings::EnableFov && Cross > 0.f) {
+                draw->AddCircle(ImVec2(ScreenW * 0.5f, ScreenH * 0.5f), Cross, IM_COL32(255, 220, 0, 255), 64, 1.5f);
+            }
+
+            // ٤. خوێندنەوەی لیستی یاریزانەکان بە SafeRead
+            uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
+            int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
+            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) {
+                actorData = SafeRead<uintptr_t>(pLevel + 0xA8);
+                actorCount = SafeRead<int32_t>(pLevel + 0xB0);
+            }
+            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) return;
+
+            int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
+            float bestDist = (Cross > 0.f) ? Cross : 200.f;
+            MVec3 bestTargetLoc{};
+            bool hasTarget = false;
+            int enemyCount = 0;
+
+            for (int i = 0; i < actorCount; i++) {
+                uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
+                if (!IsValidAddr(actor) || actor == localPawn) continue;
+
+                // پشکنینی ئەوەی ئایا یاریزانە (Health و TeamID)
+                float health = SafeRead<float>(actor + 0x9C8);
+                float maxHealth = SafeRead<float>(actor + 0x9CC);
+                if (maxHealth < 90.f || maxHealth > 250.f || health <= 0.f || health > maxHealth) continue;
+
+                int32_t teamID = SafeRead<int32_t>(actor + 0x670);
+                if (myTeam > 0 && teamID == myTeam) continue;
+
+                uintptr_t rootComp = SafeRead<uintptr_t>(actor + 0x158);
+                if (!IsValidAddr(rootComp)) rootComp = SafeRead<uintptr_t>(actor + 0x160);
+                if (!IsValidAddr(rootComp)) continue;
+
+                MVec3 pos = SafeRead<MVec3>(rootComp + 0x160);
+                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) pos = SafeRead<MVec3>(rootComp + 0x11C);
+                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) continue;
+
+                float dx = pos.X - camLoc.X, dy = pos.Y - camLoc.Y, dz = pos.Z - camLoc.Z;
+                float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
+                if (distMeters > 450.f) continue;
+
+                enemyCount++;
+                MVec3 headPos = { pos.X, pos.Y, pos.Z + 75.f };
+                MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
+                ImVec2 sHead, sFoot;
+
+                if (imgui::ESP && SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
+                    SafeW2S(footPos, camLoc, camRot, camFov, ScreenW, ScreenH, sFoot)) {
+                    float boxH = fabsf(sFoot.y - sHead.y);
+                    float boxW = boxH * 0.52f;
+                    ImU32 col = IM_COL32(255, 60, 60, 255);
+
+                    if (imgui::Box) {
+                        draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
+                    }
+                    if (imgui::Line) {
+                        draw->AddLine(ImVec2(ScreenW * 0.5f, 0.f), ImVec2(sHead.x, sHead.y), col, 1.2f);
+                    }
+                    if (imgui::Health) {
+                        float hpRatio = health / maxHealth;
+                        draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
+                    }
+                    if (imgui::Distance) {
+                        char distTxt[32];
+                        snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
+                        draw->AddText(ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
+                    }
+                }
+
+                // Aimbot Target Selection
+                ImVec2 sAim;
+                MVec3 aimPos = { pos.X, pos.Y, pos.Z + 55.f };
+                if (SafeW2S(aimPos, camLoc, camRot, camFov, ScreenW, ScreenH, sAim)) {
+                    float fovDist = hypotf(sAim.x - ScreenW * 0.5f, sAim.y - ScreenH * 0.5f);
+                    if (fovDist < bestDist) {
+                        bestDist = fovDist;
+                        bestTargetLoc = aimPos;
+                        hasTarget = true;
+                    }
+                }
+            }
+
+            // ٥. جێبەجێکردنی Aimbot ئەگەر چالاک بێت و ئامانج هەبێت
+            if ((Settings::Aimbot::Tick || Enable) && hasTarget && IsValidAddr(localPawn)) {
+                MVec3 delta = { bestTargetLoc.X - camLoc.X, bestTargetLoc.Y - camLoc.Y, bestTargetLoc.Z - camLoc.Z };
+                float hyp = sqrtf(delta.X * delta.X + delta.Y * delta.Y);
+                float targetPitch = -atan2f(delta.Z, hyp) * (180.0f / (float)M_PI);
+                float targetYaw   =  atan2f(delta.Y, delta.X) * (180.0f / (float)M_PI);
+
+                bool isFiring = SafeRead<bool>(localPawn + 0x10B0) || SafeRead<bool>(localPawn + 0x10B8);
+                if (isFiring || Settings::Aimbot::Tick) {
+                    MRot newRot = { targetPitch, targetYaw, 0.f };
+                    vm_write(mach_task_self(), (vm_address_t)(pc + 0x308), (vm_offset_t)&newRot, sizeof(MRot));
+                }
+            }
+        }
+        """
+
+        eng, n1 = re.subn(r"kaddr\s+getRealOffset\s*\(\s*kaddr\s+offset\s*\)\s*\{[^}]*\}", safe_core, eng, count=1)
         if n1 == 0:
-            print("ERROR: Could not patch getRealOffset")
             sys.exit(1)
 
-        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
-
+        # ئۆفسێتی GUObjectArray بۆ TW 4.7.0
         eng = eng.replace(
             'if([BundID containsString:@"com.tencent.ig"]){',
             'return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@"com.tencent.ig"]){'
         )
 
+        # خوێندنەوەی پارێزراوی GNames
         gn_fix = """uintptr_t gnPtr = SafeRead<uintptr_t>(getRealOffset(0x10AD408F0));
         if (IsValidAddr(gnPtr)) return (TNameEntryArray*)gnPtr;
-        auto gnFn = (TNameEntryArray *(*)())getRealOffset(0x10553879C);
-        if (gnFn) {
-            TNameEntryArray *res = gnFn();
-            if (IsValidAddr((uintptr_t)res)) return res;
-        }
+        return nullptr;
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace('if([BundID containsString:@"ig"]){', gn_fix)
 
-        gw_fix = """UWorld *GetFullWorld()
-        {
-            uintptr_t wPtr = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
-            if (IsValidAddr(wPtr)) {
-                GEWorld = (UWorld *)wPtr;
-                return GEWorld;
-            }
-            auto gwFn = (UWorld *(*)())getRealOffset(0x1022EF72C);
-            if (gwFn) {
-                UWorld *w = gwFn();
-                if (IsValidAddr((uintptr_t)w)) {
-                    GEWorld = w;
-                    return w;
-                }
-            }
-            return nullptr;
-            if(GWorldNum == 0) {"""
-        eng, n3 = re.subn(r"UWorld\s*\*\s*GetFullWorld\s*\(\s*\)\s*\{\s*if\s*\(\s*GWorldNum\s*==\s*0\s*\)\s*\{", gw_fix, eng, count=1)
-        if n3 == 0:
-            print("ERROR: Could not patch GetFullWorld")
-            sys.exit(1)
-
-        old_actors = r"std::vector<AActor\s*\*>\s*getActorsSafe\s*\(\s*\)\s*\{[\s\S]*?return\s+actors\s*;\s*\}"
-        new_actors = """std::vector<AActor *> getActorsSafe() {
-            std::vector<AActor *> actors;
-            UWorld *World = GetFullWorld();
-            if (!IsValidAddr((uintptr_t)World)) return actors;
-            uintptr_t levelPtr = SafeRead<uintptr_t>((uintptr_t)&World->PersistentLevel);
-            if (!IsValidAddr(levelPtr)) return actors;
-            uintptr_t dataPtr = SafeRead<uintptr_t>(levelPtr + 0xa0);
-            int32_t count = SafeRead<int32_t>(levelPtr + 0xa8);
-            if (!IsValidAddr(dataPtr) || count <= 0 || count > 2000) {
-                dataPtr = SafeRead<uintptr_t>(levelPtr + 0xa8);
-                count = SafeRead<int32_t>(levelPtr + 0xb0);
-            }
-            if (!IsValidAddr(dataPtr) || count <= 0 || count > 2000) return actors;
-            for (int i = 0; i < count; i++) {
-                uintptr_t actorPtr = SafeRead<uintptr_t>(dataPtr + i * sizeof(uintptr_t));
-                if (IsValidAddr(actorPtr)) {
-                    actors.push_back((AActor *)actorPtr);
-                }
-            }
-            return actors;
-        }"""
-        eng = re.sub(old_actors, new_actors, eng, count=1)
-
-        update_fn = """void UpdateGamePointers(int ScreenWidth, int ScreenHeight) {
-            glWidth = ScreenWidth; glHeight = ScreenHeight;
-            screenWidth = ScreenWidth; screenHeight = ScreenHeight;
-            if (!IsValidAddr((uintptr_t)FName::GNames)) FName::GNames = GetGNames();
-            if (!IsValidAddr((uintptr_t)UObject::GUObjectArray)) {
-                uintptr_t goAddr = obbbbl();
-                if (IsValidAddr(goAddr)) UObject::GUObjectArray = (FUObjectArray *)goAddr;
-            }
-            UWorld *world = GetFullWorld();
-            if (!IsValidAddr((uintptr_t)world)) { g_LocalPlayer = nullptr; g_PlayerController = nullptr; g_LocalController = nullptr; return; }
-            uintptr_t netDriverPtr = SafeRead<uintptr_t>((uintptr_t)&world->NetDriver);
-            if (IsValidAddr(netDriverPtr)) {
-                UNetDriver *NetDriver = (UNetDriver *)netDriverPtr;
-                uintptr_t connPtr = SafeRead<uintptr_t>((uintptr_t)&NetDriver->ServerConnection);
-                if (IsValidAddr(connPtr)) {
-                    UNetConnection *ServerConnection = (UNetConnection *)connPtr;
-                    uintptr_t pcPtr = SafeRead<uintptr_t>((uintptr_t)&ServerConnection->PlayerController);
-                    if (IsValidAddr(pcPtr)) {
-                        g_PlayerController = (ASTExtraPlayerController *)pcPtr;
-                        g_LocalController = g_PlayerController;
-                    }
-                }
-            }
-            if (IsValidAddr((uintptr_t)g_PlayerController) && IsValidAddr((uintptr_t)FName::GNames) && IsValidAddr((uintptr_t)UObject::GUObjectArray)) {
-                std::vector<ASTExtraPlayerCharacter *> players;
-                GetAllActors(players);
-                int32_t myKey = SafeRead<int32_t>((uintptr_t)&g_PlayerController->PlayerKey);
-                for (auto *actor : players) {
-                    if (IsValidAddr((uintptr_t)actor)) {
-                        int32_t actorKey = SafeRead<int32_t>((uintptr_t)&actor->PlayerKey);
-                        if (actorKey != 0 && actorKey == myKey) {
-                            g_LocalPlayer = actor;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (IsValidAddr((uintptr_t)g_LocalPlayer) && IsValidAddr((uintptr_t)g_PlayerController)) {
-                ApplyMemoryReferenceOptions(g_LocalPlayer, g_PlayerController);
-                UpdateAutoFire(g_LocalPlayer, g_PlayerController);
-                CaptureWorldEsp(g_LocalPlayer, g_PlayerController);
-            }
-        }
-        - (void)drawInMTKView:(MTKView*)view"""
-
-        eng, n4 = re.subn(r"-\s*\(\s*void\s*\)\s*drawInMTKView\s*:\s*\(\s*MTKView\s*\*\s*\)\s*view", update_fn, eng, count=1)
-        if n4 == 0:
-            print("ERROR: Could not patch drawInMTKView")
-            sys.exit(1)
-
-        new_draw = """UpdateGamePointers((int)io.DisplaySize.x, (int)io.DisplaySize.y);
-        if (imgui::ESP || Settings::Aimbot::Tick || Enable) {
-            Drawesp();
-        }
+        # گۆڕینی بانگکردنی Drawesp() بۆ بزوێنەرە نوێیە بێ کراشەکە
+        new_draw = """RunSafeTW47Engine(io.DisplaySize.x, io.DisplaySize.y);
         if (MenDeal) {
-            char status[160];
-            snprintf(status, sizeof(status), "TW 4.7 | GN:%p | GO:%p | GW:%p | LP:%p",
-                     (void*)FName::GNames, (void*)UObject::GUObjectArray, (void*)GEWorld, (void*)g_LocalPlayer);
+            char status[140];
+            snprintf(status, sizeof(status), "TW 4.7 | GW:%p | LP:%p", (void*)g_SafeWorld, (void*)g_SafeLocalPawn);
             ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
         }"""
 
         eng, n5 = re.subn(r"if\s*\(\s*imgui::ESP\s*\|\|\s*Settings::Aimbot::Tick\s*\|\|\s*Enable\s*\)\s*\{\s*Drawesp\s*\(\s*\)\s*;\s*\}", new_draw, eng, count=1)
         if n5 == 0:
-            print("ERROR: Could not patch Drawesp call")
             sys.exit(1)
 
         with open("HMOOD/Engine.mm", "w", encoding="utf-8") as f:
             f.write(eng)
-        print("SUCCESS: Engine.mm patched completely!")
         PYEOF
 
         # ٤. چالاککردنی IsLogin لە هەموو فایلەکاندا
