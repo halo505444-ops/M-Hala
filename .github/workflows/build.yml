@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Pink Edition
+name: Build MAMAHALA TW 4.7 Pink Sonic Fixed
 
 on:
   push:
@@ -24,21 +24,20 @@ jobs:
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD/MAMAHALA/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. گۆڕینی ڕەنگی مێنۆکە بۆ پەمەیی (Pink) + هێشتنەوەی سۆنیک و نووسینی MAMAHALA
+        # ٢. گۆڕینی ڕەنگی مێنۆکە بۆ پەمەیی (بەبێ redefinition) + هێشتنەوەی سۆنیک و نووسینی MAMAHALA
         python3 - << 'MENUEOF'
         import re
         with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
             code = f.read()
 
-        # گۆڕینی پێناسەی ڕەنگی Red بۆ پەمەییی گەش (Hot Pink / Neon Pink)
+        # گۆڕینی نرخی ڕەنگی Red بۆ پەمەیی بەبێ گۆڕینی جۆرەکەی
         code = re.sub(
-            r"(ImU32|ImColor|ImVec4)\s+Red\s*=[^;]+;",
-            r"ImU32 Red = IM_COL32(255, 20, 147, 255);",
+            r"(\bRed\s*=\s*)(?:IM_COL32|ImColor|ImVec4)\s*\([^\)]+\)",
+            r"\1IM_COL32(255, 20, 147, 255)",
             code
         )
-        # گۆڕینی ڕەنگە سوورە باوەکانی ناو IM_COL32 و ImVec4 لە Menu.mm بۆ پەمەیی
+        # گۆڕینی ڕەنگە سوورە باوەکانی ناو IM_COL32 لە Menu.mm بۆ پەمەیی
         code = re.sub(r"IM_COL32\(\s*(?:1[5-9]\d|2[0-5]\d)\s*,\s*(?:0|[1-3]\d)\s*,\s*(?:0|[1-4]\d)\s*,", "IM_COL32(255, 20, 147,", code)
-        code = re.sub(r"ImVec4\(\s*(?:0\.[6-9]\d*|1\.0f?)\s*,\s*0\.0\d*f?\s*,\s*0\.[0-2]\d*f?\s*,", "ImVec4(1.0f, 0.08f, 0.58f,", code)
 
         # هێشتنەوەی وێنەی سۆنیکەکە لە ناو بازنەکە و نووسینی MAMAHALA بە سێبەری پەمەیی لە تەنیشتی
         pattern = r"(Reference&\s+brand\s*=\s*artwork\(1\);[\s\S]*?c\.image\([^\)]+\);)[\s\S]*?(?=\n\s*(?:if|c\.|ImGui::|const|float|int|\}))"
@@ -360,7 +359,7 @@ jobs:
       run: |
         mkdir -p output
         find build_out -type f \( -name "*.dylib" -o -perm +111 \) -exec cp {} output/MAMAHALA.dylib \;
-        ls -lh output/
+        ls -la output/
 
     - name: Upload MAMAHALA Dylib
       uses: actions/upload-artifact@v4
