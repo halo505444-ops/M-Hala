@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Pink Sonic Fixed
+name: Build MAMAHALA TW 4.7 Sonic Italic ESP
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Patch Project (Pink Theme + Sonic + Safe ESP/Aimbot)
+    - name: Extract & Patch Project (Sonic + Italic MAMAHALA + Safe ESP)
       run: |
         mkdir -p src
         unzip -q project.zip -d src
@@ -24,57 +24,45 @@ jobs:
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" -o -name "*.hpp" -o -name "*.cpp" \) -exec sed -i '' 's/HMOOD/MAMAHALA/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. گۆڕینی ڕەنگی مێنۆکە بۆ پەمەیی (بەبێ redefinition) + هێشتنەوەی سۆنیک و نووسینی MAMAHALA
+        # ٢. هێشتنەوەی وێنەی سۆنیک و نووسینی MAMAHALA بە لاری (Italic/Skewed) لە تەنیشتی
         python3 - << 'MENUEOF'
         import re
         with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
             code = f.read()
 
-        # گۆڕینی نرخی ڕەنگی Red بۆ پەمەیی بەبێ گۆڕینی جۆرەکەی
-        code = re.sub(
-            r"(\bRed\s*=\s*)(?:IM_COL32|ImColor|ImVec4)\s*\([^\)]+\)",
-            r"\1IM_COL32(255, 20, 147, 255)",
-            code
-        )
-        # گۆڕینی ڕەنگە سوورە باوەکانی ناو IM_COL32 لە Menu.mm بۆ پەمەیی
-        code = re.sub(r"IM_COL32\(\s*(?:1[5-9]\d|2[0-5]\d)\s*,\s*(?:0|[1-3]\d)\s*,\s*(?:0|[1-4]\d)\s*,", "IM_COL32(255, 20, 147,", code)
-
-        # هێشتنەوەی وێنەی سۆنیکەکە لە ناو بازنەکە و نووسینی MAMAHALA بە سێبەری پەمەیی لە تەنیشتی
-        pattern = r"(Reference&\s+brand\s*=\s*artwork\(1\);[\s\S]*?c\.image\([^\)]+\);)[\s\S]*?(?=\n\s*(?:if|c\.|ImGui::|const|float|int|\}))"
-        
-        styled_title = r"""\1
-            {
-                const float titleSize = 58.f;
+        # لابردنی تەنها بانەری دووەم (HMOOD VIP) و دانانی تێکستی لاری MAMAHALA لە تەنیشت سۆنیکەکە
+        banner_pattern = r"Reference&\s+\w+\s*=\s*artwork\(2\);[\s\S]*?c\.image\([^\)]+\);"
+        italic_title = """{
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                ImFont* fnt = ImGui::GetFont();
+                const float titleSize = 62.f;
                 const char* brandTxt = "MAMAHALA";
-                float startX = 435.f;
-                float startY = 46.f;
-                c.text(startX + 4.f, startY + 4.f, brandTxt, titleSize, IM_COL32(45, 0, 25, 230));
-                c.text(startX + 2.f, startY + 2.f, brandTxt, titleSize, IM_COL32(255, 20, 147, 255));
-                c.text(startX, startY, brandTxt, titleSize, White);
-            }"""
+                float startX = ImGui::GetWindowPos().x + 425.f;
+                float startY = ImGui::GetWindowPos().y + 42.f;
+                float skewFactor = 0.28f; // ڕێژەی لاربوونی پیتەکان بەرەو لای ڕاست
 
-        new_code, count = re.subn(pattern, styled_title, code, count=1)
-        if count == 0:
-            new_code = re.sub(
-                r"Reference&\s+banner\s*=\s*artwork\(2\);[\s\S]*?c\.image\([^\)]+\);",
-                """{
-                    const float titleSize = 58.f;
-                    const char* brandTxt = "MAMAHALA";
-                    float startX = 435.f;
-                    float startY = 46.f;
-                    c.text(startX + 4.f, startY + 4.f, brandTxt, titleSize, IM_COL32(45, 0, 25, 230));
-                    c.text(startX + 2.f, startY + 2.f, brandTxt, titleSize, IM_COL32(255, 20, 147, 255));
-                    c.text(startX, startY, brandTxt, titleSize, White);
-                }""",
-                code,
-                count=1
-            )
+                auto DrawSkewedText = [&](float x, float y, ImU32 col) {
+                    int vtxStart = dl->VtxBuffer.Size;
+                    dl->AddText(fnt, titleSize, ImVec2(x, y), col, brandTxt);
+                    int vtxEnd = dl->VtxBuffer.Size;
+                    for (int i = vtxStart; i < vtxEnd; i++) {
+                        float dy = dl->VtxBuffer[i].pos.y - y;
+                        dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skewFactor;
+                    }
+                };
+
+                // سێبەری ڕەش و سوور + نووسینی سپی بە لاری
+                DrawSkewedText(startX + 4.f, startY + 4.f, IM_COL32(10, 0, 0, 240));
+                DrawSkewedText(startX + 2.f, startY + 2.f, IM_COL32(230, 20, 45, 255));
+                DrawSkewedText(startX, startY, IM_COL32(255, 255, 255, 255));
+            }"""
+        code = re.sub(banner_pattern, italic_title, code, count=1)
 
         with open("HMOOD/Menu.mm", "w", encoding="utf-8") as f:
-            f.write(new_code)
+            f.write(code)
         MENUEOF
 
-        # ٣. دروستکردنی بزوێنەری بێ کراش و بێ هەڵەی کۆمپایڵ بۆ TW 4.7.0
+        # ٣. بزوێنەری خوێندنەوەی پارێزراوی ESP بۆ TW 4.7.0 لەناو Engine.mm
         python3 - << 'PYEOF'
         import re, sys
 
@@ -86,7 +74,7 @@ jobs:
 
         eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
-        safe_core = """
+        safe_esp_core = """
         template<typename T>
         T SafeRead(uintptr_t addr) {
             T val{};
@@ -156,8 +144,9 @@ jobs:
 
         static uintptr_t g_SafeWorld = 0;
         static uintptr_t g_SafeLocalPawn = 0;
+        static int g_SafeEnemyCount = 0;
 
-        static void RunSafeTW47Engine(float ScreenW, float ScreenH) {
+        static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
             static double initTimer = 0;
             if (initTimer == 0) initTimer = ImGui::GetTime();
             if (ImGui::GetTime() - initTimer < 6.0) return;
@@ -166,6 +155,7 @@ jobs:
             if (!IsValidAddr(world)) {
                 g_SafeWorld = 0;
                 g_SafeLocalPawn = 0;
+                g_SafeEnemyCount = 0;
                 return;
             }
             g_SafeWorld = world;
@@ -210,12 +200,6 @@ jobs:
             }
             if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
 
-            float fovRadius = 150.f;
-            ImDrawList *draw = ImGui::GetBackgroundDrawList();
-            if (Settings::Aimbot::SilentAimSettings::EnableFov) {
-                draw->AddCircle(ImVec2(ScreenW * 0.5f, ScreenH * 0.5f), fovRadius, IM_COL32(255, 20, 147, 255), 64, 1.5f);
-            }
-
             uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
             int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
             if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) {
@@ -225,9 +209,8 @@ jobs:
             if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) return;
 
             int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
-            float bestDist = fovRadius;
-            MVec3 bestTargetLoc{};
-            bool hasTarget = false;
+            ImDrawList *draw = ImGui::GetBackgroundDrawList();
+            int foundEnemies = 0;
 
             for (int i = 0; i < actorCount; i++) {
                 uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
@@ -252,15 +235,18 @@ jobs:
                 float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
                 if (distMeters > 450.f) continue;
 
+                foundEnemies++;
+                if (!imgui::ESP) continue;
+
                 MVec3 headPos = { pos.X, pos.Y, pos.Z + 75.f };
                 MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
                 ImVec2 sHead, sFoot;
 
-                if (imgui::ESP && SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
+                if (SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
                     SafeW2S(footPos, camLoc, camRot, camFov, ScreenW, ScreenH, sFoot)) {
                     float boxH = fabsf(sFoot.y - sHead.y);
                     float boxW = boxH * 0.52f;
-                    ImU32 col = IM_COL32(255, 20, 147, 255);
+                    ImU32 col = IM_COL32(255, 50, 80, 255);
 
                     if (imgui::Box) {
                         draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
@@ -278,36 +264,12 @@ jobs:
                         draw->AddText(ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
                     }
                 }
-
-                ImVec2 sAim;
-                MVec3 aimPos = { pos.X, pos.Y, pos.Z + 55.f };
-                if (SafeW2S(aimPos, camLoc, camRot, camFov, ScreenW, ScreenH, sAim)) {
-                    float fovDist = hypotf(sAim.x - ScreenW * 0.5f, sAim.y - ScreenH * 0.5f);
-                    if (fovDist < bestDist) {
-                        bestDist = fovDist;
-                        bestTargetLoc = aimPos;
-                        hasTarget = true;
-                    }
-                }
             }
-
-            if ((Settings::Aimbot::Tick || Enable) && hasTarget && IsValidAddr(localPawn)) {
-                const float PI_VAL = 3.14159265f;
-                MVec3 delta = { bestTargetLoc.X - camLoc.X, bestTargetLoc.Y - camLoc.Y, bestTargetLoc.Z - camLoc.Z };
-                float hyp = sqrtf(delta.X * delta.X + delta.Y * delta.Y);
-                float targetPitch = -atan2f(delta.Z, hyp) * (180.0f / PI_VAL);
-                float targetYaw   =  atan2f(delta.Y, delta.X) * (180.0f / PI_VAL);
-
-                bool isFiring = SafeRead<bool>(localPawn + 0x10B0) || SafeRead<bool>(localPawn + 0x10B8);
-                if (isFiring || Settings::Aimbot::Tick) {
-                    MRot newRot = { targetPitch, targetYaw, 0.f };
-                    vm_write(mach_task_self(), (vm_address_t)(pc + 0x308), (vm_offset_t)&newRot, sizeof(MRot));
-                }
-            }
+            g_SafeEnemyCount = foundEnemies;
         }
         """
 
-        eng, n1 = re.subn(r"kaddr\s+getRealOffset\s*\(\s*kaddr\s+offset\s*\)\s*\{[^}]*\}", safe_core, eng, count=1)
+        eng, n1 = re.subn(r"kaddr\s+getRealOffset\s*\(\s*kaddr\s+offset\s*\)\s*\{[^}]*\}", safe_esp_core, eng, count=1)
         if n1 == 0:
             sys.exit(1)
 
@@ -322,11 +284,11 @@ jobs:
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace('if([BundID containsString:@"ig"]){', gn_fix)
 
-        new_draw = """RunSafeTW47Engine(io.DisplaySize.x, io.DisplaySize.y);
+        new_draw = """RunSafeTW47ESPOnly(io.DisplaySize.x, io.DisplaySize.y);
         if (MenDeal) {
             char status[140];
-            snprintf(status, sizeof(status), "TW 4.7 | GW:%p | LP:%p", (void*)g_SafeWorld, (void*)g_SafeLocalPawn);
-            ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 105, 180, 255), status);
+            snprintf(status, sizeof(status), "TW 4.7 ESP | GW:%p | LP:%p | Enemies:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeEnemyCount);
+            ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
         }"""
 
         eng, n5 = re.subn(r"if\s*\(\s*imgui::ESP\s*\|\|\s*Settings::Aimbot::Tick\s*\|\|\s*Enable\s*\)\s*\{\s*Drawesp\s*\(\s*\)\s*;\s*\}", new_draw, eng, count=1)
@@ -359,7 +321,7 @@ jobs:
       run: |
         mkdir -p output
         find build_out -type f \( -name "*.dylib" -o -perm +111 \) -exec cp {} output/MAMAHALA.dylib \;
-        ls -la output/
+        ls -lh output/
 
     - name: Upload MAMAHALA Dylib
       uses: actions/upload-artifact@v4
