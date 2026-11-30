@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Pure Menu & Safe ESP
+name: Build MAMAHALA TW 4.7 Working Screen + ESP
 
 on:
   push:
@@ -19,12 +19,29 @@ jobs:
         unzip -q project.zip -d src
         cd src/project.zip
 
-        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان بەبێ دەستکاریکردنی وێنەی سۆنیک و شێوەی مێنۆکە
+        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. چاککردنی Engine.mm بەبێ دەستکاریکردنی Metal و RTL_language
+        # ٢. هێشتنەوەی سۆنیک و نووسینی MAMAHALA بە c.textـی ئاسایی (بەبێ GetWindowDrawList)
+        python3 - << 'MENUEOF'
+        import re
+        with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
+            code = f.read()
+
+        banner_pattern = r"Reference&\s+\w+\s*=\s*artwork\(2\);[\s\S]*?c\.image\([^\)]+\);"
+        safe_title = """{
+                c.text(440.f, 52.f, "MAMAHALA", 56.f, Red);
+                c.text(437.f, 49.f, "MAMAHALA", 56.f, White);
+            }"""
+        code = re.sub(banner_pattern, safe_title, code, count=1)
+
+        with open("HMOOD/Menu.mm", "w", encoding="utf-8") as f:
+            f.write(code)
+        MENUEOF
+
+        # ٣. ناچالاککردنی RTL_language (کە شاشە ڕەش دەکات) + کارپێکردنی ESP Only بە SafeRead
         python3 - << 'PYEOF'
         import re, sys
 
@@ -33,6 +50,9 @@ jobs:
 
         headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#import <QuartzCore/QuartzCore.h>\n#include <math.h>\n"
         eng = headers + eng
+
+        # ئەم دێڕە لە وێنەی یەکەمتدا شاشە ڕەشەکەی نەهێشت و مێنۆکەی کردەوە:
+        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
         safe_esp_core = """
         template<typename T>
@@ -256,7 +276,7 @@ jobs:
             f.write(eng)
         PYEOF
 
-        # ٣. چالاککردنی IsLogin لە هەموو فایلەکاندا
+        # ٤. چالاککردنی IsLogin لە هەموو فایلەکاندا
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
 
