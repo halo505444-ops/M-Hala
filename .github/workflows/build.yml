@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Safe GUObject ESP
+name: Build MAMAHALA TW 4.7 Verified 4.7 Offsets ESP
 
 on:
   push:
@@ -67,9 +67,9 @@ jobs:
             f.write(menu)
         MENUEOF
 
-        # ٣. دانانی Engine.mm بە خوێندنەوەی 100% سەلامەتی بیرگە لە ڕێگەی GUObjectArray (0x10AF7CE68) بێ بانگکردنی هیچ فەنکشنێکی دەکریپت
+        # ٣. دانانی Engine.mm بە ئۆفسێتە پشتڕاستکراوەکانی 4.7.0 لە SDKـەکەت (RootComponent: 0x208, RelativeLocation: 0x1E4, PlayerCameraManager: 0x548)
         cat << 'EOF' > HMOOD/Engine.mm
-        // MAMAHALA - TW 4.7.0 Crash-Free Safe ESP
+        // MAMAHALA - TW 4.7.0 Verified SDK Offsets ESP
 
         #import "Engine.h"
         #include "menu.h"
@@ -157,78 +157,172 @@ jobs:
             return gameSlide + offset;
         }
 
-        // ئۆفسێتە فەرمییەکانی TW 4.7.0
-        static constexpr kaddr kTW47_GUObjectArray = 0x10AF7CE68;
-        static constexpr kaddr kTW47_GWorldData    = 0x10B196400;
+        // ئۆفسێتە پشتڕاستکراوەکانی 4.7.0 لە MUELLER SDK IOS 4.7.0
+        static constexpr kaddr kTW47_GUObjectArray         = 0x10AF7CE68;
+        static constexpr kaddr kOff_AActor_RootComponent   = 0x0208;
+        static constexpr kaddr kOff_SceneComp_RelLocation  = 0x01E4;
+        static constexpr kaddr kOff_SceneComp_CompToWorld  = 0x0210; // FTransform Translation at +0x10 -> 0x220
+        static constexpr kaddr kOff_ACharacter_Mesh        = 0x0510;
+        static constexpr kaddr kOff_PC_AcknowledgedPawn    = 0x0528;
+        static constexpr kaddr kOff_PC_PlayerCameraManager = 0x0548;
+        static constexpr kaddr kOff_GameInst_LocalPlayers  = 0x0048;
+        static constexpr kaddr kOff_UPlayer_PC             = 0x0030;
 
-        static uintptr_t g_CachedGEngine = 0;
-        static uintptr_t g_SafeWorld = 0;
+        struct MVec3 { float X, Y, Z; };
+        struct MRot  { float Pitch, Yaw, Roll; };
+
+        static uintptr_t g_SafeCamMgr = 0;
         static uintptr_t g_SafeLocalPawn = 0;
         static int g_SafeEnemyCount = 0;
         static int g_SafeRawActors = 0;
 
-        static bool IsWorldPtrValid(uintptr_t world) {
-            if (!IsValidAddr(world) || (world & 0x7) != 0) return false;
-            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
-            if (!IsValidAddr(pLevel) || (pLevel & 0x7) != 0) return false;
-            uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
-            int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
-            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 3000) {
-                actorData = SafeRead<uintptr_t>(pLevel + 0xA8);
-                actorCount = SafeRead<int32_t>(pLevel + 0xB0);
-            }
-            return IsValidAddr(actorData) && actorCount > 0 && actorCount <= 3000;
+        static std::vector<uintptr_t> g_CachedPlayers;
+        static uintptr_t g_PlayerClassPtr = 0;
+        static uintptr_t g_BotClassPtr = 0;
+        static uintptr_t g_DetectedHpOffset = 0;
+
+        static bool IsValidPos(const MVec3& p) {
+            return std::isfinite(p.X) && std::isfinite(p.Y) && std::isfinite(p.Z) &&
+                   fabsf(p.X) > 10.f && fabsf(p.Y) > 10.f &&
+                   fabsf(p.X) < 1000000.f && fabsf(p.Y) < 1000000.f && fabsf(p.Z) < 200000.f;
         }
 
-        // دۆزینەوەی UWorld لە ڕێگەی GUObjectArray (0x10AF7CE68) بە خوێندنەوەی پارێزراوی بیرگە
-        static uintptr_t SafeGetWorldFromGUObject() {
-            // ١. پشکنینی ڕاستەوخۆی GWorldData ئەگەر ئینکریپت نەبێت
-            uintptr_t directW = SafeRead<uintptr_t>(getRealOffset(kTW47_GWorldData));
-            if (IsWorldPtrValid(directW)) return directW;
+        static bool GetActorPosition47(uintptr_t actor, MVec3 &outPos) {
+            uintptr_t root = SafeRead<uintptr_t>(actor + kOff_AActor_RootComponent);
+            if (!IsValidAddr(root) || (root & 0x7) != 0) return false;
 
-            // ٢. ئەگەر پێشتر GEngine دۆزرابێتەوە، یەکسەر GameViewport -> World بخوێنەرەوە
-            if (IsValidAddr(g_CachedGEngine)) {
-                for (uintptr_t vpOff = 0x700; vpOff <= 0x820; vpOff += 8) {
-                    uintptr_t vp = SafeRead<uintptr_t>(g_CachedGEngine + vpOff);
-                    if (IsValidAddr(vp) && (vp & 0x7) == 0) {
-                        for (uintptr_t wOff = 0x70; wOff <= 0x98; wOff += 8) {
-                            uintptr_t w = SafeRead<uintptr_t>(vp + wOff);
-                            if (IsWorldPtrValid(w)) return w;
-                        }
+            // ١. خوێندنەوەی ComponentToWorld.Translation (0x210 + 0x10 = 0x220)
+            for (uintptr_t c2wOff = 0x210; c2wOff <= 0x260; c2wOff += 0x10) {
+                MVec3 wPos = SafeRead<MVec3>(root + c2wOff + 0x10);
+                if (IsValidPos(wPos)) {
+                    outPos = wPos;
+                    return true;
+                }
+            }
+            // ٢. خوێندنەوەی RelativeLocation (0x01E4)
+            MVec3 rel = SafeRead<MVec3>(root + kOff_SceneComp_RelLocation);
+            if (IsValidPos(rel)) {
+                outPos = rel;
+                return true;
+            }
+            return false;
+        }
+
+        static bool CheckIsCharacter47(uintptr_t obj, MVec3 *outPos = nullptr, float *outHp = nullptr, float *outMaxHp = nullptr, int32_t *outTeam = nullptr, bool *outBot = nullptr) {
+            if (!IsValidAddr(obj) || (obj & 0x7) != 0) return false;
+
+            // یەکەم جار پشکنینی RootComponent (0x0208) و شوێنەکەی
+            MVec3 pos{0, 0, 0};
+            if (!GetActorPosition47(obj, pos)) return false;
+
+            // پشکنینی Mesh (0x0510) بۆ دڵنیابوون لەوەی ئەمە ACharacterـە نەک سندووق یان ئۆتۆمبێل
+            uintptr_t mesh = SafeRead<uintptr_t>(obj + kOff_ACharacter_Mesh);
+            if (!IsValidAddr(mesh) || (mesh & 0x7) != 0) return false;
+
+            // خوێندنەوەی Health و HealthMax (لە دوای ACharacter 0x08F0)
+            float hp = 100.f, maxHp = 100.f;
+            if (g_DetectedHpOffset != 0) {
+                float h = SafeRead<float>(obj + g_DetectedHpOffset);
+                float mh = SafeRead<float>(obj + g_DetectedHpOffset + 4);
+                if (std::isfinite(h) && std::isfinite(mh) && mh >= 95.f && mh <= 300.f && h >= 0.f && h <= mh) {
+                    hp = h;
+                    maxHp = mh;
+                } else {
+                    return false;
+                }
+            } else {
+                bool foundHp = false;
+                for (uintptr_t off = 0x900; off <= 0xD80; off += 4) {
+                    float h = SafeRead<float>(obj + off);
+                    float mh = SafeRead<float>(obj + off + 4);
+                    if (std::isfinite(h) && std::isfinite(mh) &&
+                        (mh == 100.f || mh == 120.f || mh == 150.f || mh == 200.f) &&
+                        h > 0.f && h <= mh) {
+                        hp = h;
+                        maxHp = mh;
+                        g_DetectedHpOffset = off;
+                        foundHp = true;
+                        break;
                     }
                 }
-                g_CachedGEngine = 0;
+                if (!foundHp) return false;
             }
 
-            // ٣. گەڕان لەناو FUObjectArray (0x10AF7CE68) هەموو ٢ چرکە جارێک
+            // خوێندنەوەی TeamID
+            int32_t team = -1;
+            const uintptr_t teamOffsets[] = { 0x670, 0x678, 0x680, 0x668, 0x938, 0x940, 0x948 };
+            for (uintptr_t tOff : teamOffsets) {
+                int32_t t = SafeRead<int32_t>(obj + tOff);
+                if (t > 0 && t <= 120) {
+                    team = t;
+                    break;
+                }
+            }
+
+            bool isBot = SafeRead<bool>(obj + 0x688) || SafeRead<bool>(obj + 0x690) || SafeRead<bool>(obj + 0x950);
+
+            if (outPos) *outPos = pos;
+            if (outHp) *outHp = hp;
+            if (outMaxHp) *outMaxHp = maxHp;
+            if (outTeam) *outTeam = team;
+            if (outBot) *outBot = isBot;
+            return true;
+        }
+
+        static bool ReadCamera47(uintptr_t camMgr, MVec3 &outLoc, MRot &outRot, float &outFov) {
+            if (!IsValidAddr(camMgr) || (camMgr & 0x7) != 0) return false;
+            // CameraCache.POV لەناو APlayerCameraManager (دوای 0x04B0)
+            for (uintptr_t off = 0x4C0; off <= 0x1C00; off += 4) {
+                float fov = SafeRead<float>(camMgr + off + 0x18);
+                if (std::isfinite(fov) && fov >= 30.f && fov <= 130.f) {
+                    MVec3 loc = SafeRead<MVec3>(camMgr + off);
+                    MRot  rot = SafeRead<MRot>(camMgr + off + 0x0C);
+                    if (IsValidPos(loc) &&
+                        std::isfinite(rot.Pitch) && fabsf(rot.Pitch) <= 95.f &&
+                        std::isfinite(rot.Yaw) && fabsf(rot.Yaw) <= 365.f &&
+                        fabsf(rot.Roll) < 45.f) {
+                        outLoc = loc;
+                        outRot = rot;
+                        outFov = fov;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        static void ScanGUObjectArrayForPlayersAndCam() {
             static CFTimeInterval lastScan = 0;
             CFTimeInterval now = CACurrentMediaTime();
-            if (now - lastScan < 2.0) return 0;
+            if (now - lastScan < 0.7) return;
             lastScan = now;
 
             uintptr_t guObjBase = getRealOffset(kTW47_GUObjectArray);
-            if (!IsValidAddr(guObjBase)) return 0;
+            if (!IsValidAddr(guObjBase)) return;
 
-            // پێکهاتەی FUObjectArray -> ObjObjects (TUObjectArray)
             uintptr_t objectsPtr = 0;
             int32_t numElements = 0;
             for (uintptr_t off = 0x10; off <= 0x28; off += 8) {
                 uintptr_t ptr = SafeRead<uintptr_t>(guObjBase + off);
                 int32_t cnt = SafeRead<int32_t>(guObjBase + off + 0xC);
-                if (cnt <= 0 || cnt > 500000) cnt = SafeRead<int32_t>(guObjBase + off + 0x10);
-                if (IsValidAddr(ptr) && cnt > 1000 && cnt < 500000) {
+                if (cnt <= 0 || cnt > 600000) cnt = SafeRead<int32_t>(guObjBase + off + 0x10);
+                if (IsValidAddr(ptr) && cnt > 500 && cnt < 600000) {
                     objectsPtr = ptr;
                     numElements = cnt;
                     break;
                 }
             }
-            if (!IsValidAddr(objectsPtr) || numElements <= 0) return 0;
+            if (!IsValidAddr(objectsPtr) || numElements <= 0) return;
 
-            // دیاریکردنی ئایا Objects یەک ڕیزبەندییە یان Chunked
             uintptr_t firstChunk = SafeRead<uintptr_t>(objectsPtr);
             bool isChunked = IsValidAddr(firstChunk) && (firstChunk & 0x7) == 0;
-            const int32_t maxScan = (numElements < 120000) ? numElements : 120000;
+            g_SafeRawActors = numElements;
 
+            std::vector<uintptr_t> foundList;
+            foundList.reserve(120);
+            uintptr_t foundCam = 0;
+
+            const int32_t maxScan = (numElements < 280000) ? numElements : 280000;
             for (int32_t i = 0; i < maxScan; i++) {
                 uintptr_t itemAddr = 0;
                 if (isChunked) {
@@ -244,23 +338,41 @@ jobs:
                 uintptr_t obj = SafeRead<uintptr_t>(itemAddr);
                 if (!IsValidAddr(obj) || (obj & 0x7) != 0) continue;
 
-                // پشکنینی GEngine->GameViewport->World
-                for (uintptr_t vpOff = 0x740; vpOff <= 0x7E0; vpOff += 8) {
-                    uintptr_t vp = SafeRead<uintptr_t>(obj + vpOff);
-                    if (!IsValidAddr(vp) || (vp & 0x7) != 0) continue;
-                    uintptr_t w = SafeRead<uintptr_t>(vp + 0x78);
-                    if (!IsWorldPtrValid(w)) w = SafeRead<uintptr_t>(vp + 0x80);
-                    if (IsWorldPtrValid(w)) {
-                        g_CachedGEngine = obj;
-                        return w;
+                uintptr_t cls = SafeRead<uintptr_t>(obj + 0x10);
+                if (g_PlayerClassPtr != 0 && (cls == g_PlayerClassPtr || cls == g_BotClassPtr)) {
+                    foundList.push_back(obj);
+                    continue;
+                }
+
+                bool isBot = false;
+                if (CheckIsCharacter47(obj, nullptr, nullptr, nullptr, nullptr, &isBot)) {
+                    foundList.push_back(obj);
+                    if (IsValidAddr(cls)) {
+                        if (isBot && g_BotClassPtr == 0) g_BotClassPtr = cls;
+                        else if (!isBot && g_PlayerClassPtr == 0) g_PlayerClassPtr = cls;
+                    }
+                    continue;
+                }
+
+                // پشکنینی APlayerController -> PlayerCameraManager (0x0548) و AcknowledgedPawn (0x0528)
+                uintptr_t cam = SafeRead<uintptr_t>(obj + kOff_PC_PlayerCameraManager);
+                uintptr_t ackPawn = SafeRead<uintptr_t>(obj + kOff_PC_AcknowledgedPawn);
+                if (IsValidAddr(cam) && IsValidAddr(ackPawn) && (cam & 0x7) == 0 && (ackPawn & 0x7) == 0) {
+                    MVec3 tLoc; MRot tRot; float tFov;
+                    if (ReadCamera47(cam, tLoc, tRot, tFov)) {
+                        foundCam = cam;
+                        g_SafeLocalPawn = ackPawn;
                     }
                 }
             }
-            return 0;
-        }
 
-        struct MVec3 { float X, Y, Z; };
-        struct MRot  { float Pitch, Yaw, Roll; };
+            if (!foundList.empty()) {
+                g_CachedPlayers = std::move(foundList);
+            }
+            if (foundCam != 0) {
+                g_SafeCamMgr = foundCam;
+            }
+        }
 
         static bool SafeW2S(MVec3 WorldLocation, MVec3 CamLoc, MRot CamRot, float FOV, float W, float H, ImVec2 &Out) {
             const float PI_VAL = 3.14159265f;
@@ -291,72 +403,28 @@ jobs:
 
             Out.x = ScreenCenterX + vTransformed.X * (ScreenCenterX / fovTan) / vTransformed.Z;
             Out.y = ScreenCenterY - vTransformed.Y * (ScreenCenterX / fovTan) / vTransformed.Z;
-            return (Out.x >= -100.f && Out.x <= W + 100.f && Out.y >= -100.f && Out.y <= H + 100.f);
+            return (Out.x >= -150.f && Out.x <= W + 150.f && Out.y >= -150.f && Out.y <= H + 150.f);
         }
 
         static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
             if (!imgui::ESP) return;
 
-            uintptr_t world = SafeGetWorldFromGUObject();
-            if (!IsValidAddr(world)) {
-                g_SafeWorld = 0;
-                g_SafeLocalPawn = 0;
-                g_SafeEnemyCount = 0;
-                g_SafeRawActors = 0;
+            ScanGUObjectArrayForPlayersAndCam();
+
+            MVec3 camLoc{0,0,0};
+            MRot camRot{0,0,0};
+            float camFov = 90.f;
+            if (!ReadCamera47(g_SafeCamMgr, camLoc, camRot, camFov)) {
+                g_SafeCamMgr = 0;
                 return;
             }
-            g_SafeWorld = world;
 
-            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
-            if (!IsValidAddr(pLevel)) return;
-
-            uintptr_t gameInst = SafeRead<uintptr_t>(world + 0x180);
-            if (!IsValidAddr(gameInst)) gameInst = SafeRead<uintptr_t>(world + 0x188);
-            uintptr_t pc = 0;
-            if (IsValidAddr(gameInst)) {
-                uintptr_t lpArray = SafeRead<uintptr_t>(gameInst + 0x38);
-                uintptr_t localPlayer = SafeRead<uintptr_t>(lpArray);
-                if (IsValidAddr(localPlayer)) {
-                    pc = SafeRead<uintptr_t>(localPlayer + 0x30);
-                }
+            int32_t myTeam = -1;
+            if (IsValidAddr(g_SafeLocalPawn)) {
+                MVec3 lpPos; float lpHp, lpMaxHp; bool lpBot;
+                CheckIsCharacter47(g_SafeLocalPawn, &lpPos, &lpHp, &lpMaxHp, &myTeam, &lpBot);
             }
-            if (!IsValidAddr(pc)) {
-                uintptr_t netDriver = SafeRead<uintptr_t>(world + 0x38);
-                uintptr_t serverConn = SafeRead<uintptr_t>(netDriver + 0x78);
-                pc = SafeRead<uintptr_t>(serverConn + 0x30);
-            }
-            if (!IsValidAddr(pc)) return;
 
-            uintptr_t localPawn = SafeRead<uintptr_t>(pc + 0x330);
-            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x328);
-            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x338);
-            g_SafeLocalPawn = localPawn;
-
-            uintptr_t camMgr = SafeRead<uintptr_t>(pc + 0x348);
-            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x340);
-            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x350);
-            if (!IsValidAddr(camMgr)) return;
-
-            MVec3 camLoc = SafeRead<MVec3>(camMgr + 0x1010 + 0x10);
-            MRot  camRot = SafeRead<MRot>(camMgr + 0x1010 + 0x1C);
-            float camFov = SafeRead<float>(camMgr + 0x1010 + 0x28);
-            if (camFov < 10.f || camFov > 150.f) {
-                camLoc = SafeRead<MVec3>(camMgr + 0x1A10);
-                camRot = SafeRead<MRot>(camMgr + 0x1A1C);
-                camFov = SafeRead<float>(camMgr + 0x1A28);
-            }
-            if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
-
-            uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
-            int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
-            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 3000) {
-                actorData = SafeRead<uintptr_t>(pLevel + 0xA8);
-                actorCount = SafeRead<int32_t>(pLevel + 0xB0);
-            }
-            g_SafeRawActors = actorCount;
-            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 3000) return;
-
-            int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
             ImDrawList *draw = ImGui::GetForegroundDrawList();
             if (!draw) return;
             ImFont* font = cyberMenuFont ? cyberMenuFont : mainFont;
@@ -365,65 +433,73 @@ jobs:
             int foundPlayers = 0;
             int foundBots = 0;
 
-            for (int i = 0; i < actorCount; i++) {
-                uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
-                if (!IsValidAddr(actor) || actor == localPawn) continue;
+            for (uintptr_t actor : g_CachedPlayers) {
+                if (actor == g_SafeLocalPawn) continue;
 
-                float health = SafeRead<float>(actor + 0x9C8);
-                float maxHealth = SafeRead<float>(actor + 0x9CC);
-                if (maxHealth < 90.f || maxHealth > 250.f || health <= 0.f || health > maxHealth) continue;
-
-                int32_t teamID = SafeRead<int32_t>(actor + 0x670);
+                MVec3 pos; float health = 0.f, maxHealth = 100.f; int32_t teamID = -1; bool isBot = false;
+                if (!CheckIsCharacter47(actor, &pos, &health, &maxHealth, &teamID, &isBot)) continue;
+                if (health <= 0.f) continue;
                 if (myTeam > 0 && teamID == myTeam) continue;
-
-                bool isBot = SafeRead<bool>(actor + 0x688);
                 if (imgui::HideBot && isBot) continue;
-
-                uintptr_t rootComp = SafeRead<uintptr_t>(actor + 0x158);
-                if (!IsValidAddr(rootComp)) rootComp = SafeRead<uintptr_t>(actor + 0x160);
-                if (!IsValidAddr(rootComp)) continue;
-
-                MVec3 pos = SafeRead<MVec3>(rootComp + 0x160);
-                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) pos = SafeRead<MVec3>(rootComp + 0x11C);
-                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) continue;
 
                 float dx = pos.X - camLoc.X, dy = pos.Y - camLoc.Y, dz = pos.Z - camLoc.Z;
                 float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
                 float maxDist = (ESPMaxDistance > 10.f) ? ESPMaxDistance : 450.f;
-                if (distMeters > maxDist) continue;
+                if (distMeters < 1.5f || distMeters > maxDist) continue;
 
                 if (isBot) foundBots++; else foundPlayers++;
 
-                MVec3 headPos = { pos.X, pos.Y, pos.Z + 75.f };
+                MVec3 headPos = { pos.X, pos.Y, pos.Z + 80.f };
                 MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
                 ImVec2 sHead, sFoot;
 
                 if (SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
                     SafeW2S(footPos, camLoc, camRot, camFov, ScreenW, ScreenH, sFoot)) {
                     float boxH = fabsf(sFoot.y - sHead.y);
-                    float boxW = boxH * 0.52f;
+                    float boxW = boxH * 0.50f;
                     ImU32 col = isBot ? IM_COL32(0, 220, 255, 255) : IM_COL32(255, 30, 85, 255);
 
                     bool drawAnyOption = imgui::Boxes || imgui::Line || imgui::Health || imgui::Distance || imgui::TeamID || imgui::Name;
                     if (imgui::Boxes || !drawAnyOption) {
-                        draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
+                        float cw = boxW * 0.25f, ch = boxH * 0.20f;
+                        float x1 = sHead.x - boxW * 0.5f, y1 = sHead.y;
+                        float x2 = sHead.x + boxW * 0.5f, y2 = sFoot.y;
+                        draw->AddLine(ImVec2(x1, y1), ImVec2(x1 + cw, y1), col, 1.8f);
+                        draw->AddLine(ImVec2(x1, y1), ImVec2(x1, y1 + ch), col, 1.8f);
+                        draw->AddLine(ImVec2(x2, y1), ImVec2(x2 - cw, y1), col, 1.8f);
+                        draw->AddLine(ImVec2(x2, y1), ImVec2(x2, y1 + ch), col, 1.8f);
+                        draw->AddLine(ImVec2(x1, y2), ImVec2(x1 + cw, y2), col, 1.8f);
+                        draw->AddLine(ImVec2(x1, y2), ImVec2(x1, y2 - ch), col, 1.8f);
+                        draw->AddLine(ImVec2(x2, y2), ImVec2(x2 - cw, y2), col, 1.8f);
+                        draw->AddLine(ImVec2(x2, y2), ImVec2(x2, y2 - ch), col, 1.8f);
                     }
                     if (imgui::Line) {
-                        draw->AddLine(ImVec2(ScreenW * 0.5f, 94.f * uiScale), ImVec2(sHead.x, sHead.y), col, 1.2f);
+                        draw->AddLine(ImVec2(ScreenW * 0.5f, 94.f * uiScale), ImVec2(sHead.x, sHead.y), col, 1.3f);
                     }
                     if (imgui::Health || !drawAnyOption) {
-                        float hpRatio = health / maxHealth;
-                        draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
+                        float hpRatio = ImClamp(health / maxHealth, 0.f, 1.f);
+                        float barW = 100.f * uiScale, barH = 22.f * uiScale;
+                        float bx = sHead.x - barW * 0.5f, by = sHead.y - barH - 6.f * uiScale;
+                        draw->AddRectFilled(ImVec2(bx, by), ImVec2(bx + barW, by + barH), IM_COL32(5, 15, 25, 225), 3.f * uiScale);
+                        draw->AddRect(ImVec2(bx, by), ImVec2(bx + barW, by + barH), col, 3.f * uiScale, 0, 1.f);
+                        draw->AddRectFilled(ImVec2(bx + 2.f, by + barH - 5.f * uiScale),
+                                            ImVec2(bx + 2.f + (barW - 4.f) * hpRatio, by + barH - 2.f * uiScale),
+                                            IM_COL32(20, 210, 245, 255), 1.f);
+                        if (font) {
+                            char info[48];
+                            snprintf(info, sizeof(info), "%.0f | %s", health, isBot ? "BOT" : "PLAYER");
+                            draw->AddText(font, 10.f * uiScale, ImVec2(bx + 5.f * uiScale, by + 3.f * uiScale), IM_COL32(255, 255, 255, 255), info);
+                        }
                     }
-                    if (imgui::TeamID) {
+                    if (imgui::TeamID && teamID > 0) {
                         char teamTxt[24];
-                        snprintf(teamTxt, sizeof(teamTxt), "T:%d", teamID);
-                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sHead.x - 14.f, sHead.y - 16.f), IM_COL32(255, 220, 0, 255), teamTxt);
+                        snprintf(teamTxt, sizeof(teamTxt), "Team %d", teamID);
+                        if (font) draw->AddText(font, 10.f * uiScale, ImVec2(sHead.x - 18.f * uiScale, sHead.y - 38.f * uiScale), IM_COL32(255, 220, 0, 255), teamTxt);
                     }
                     if (imgui::Distance || !drawAnyOption) {
                         char distTxt[32];
-                        snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
-                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
+                        snprintf(distTxt, sizeof(distTxt), "%.0fm", distMeters);
+                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sFoot.x - 14.f * uiScale, sFoot.y + 3.f * uiScale), IM_COL32(255, 255, 255, 255), distTxt);
                     }
                 }
             }
@@ -434,12 +510,15 @@ jobs:
             }
             if (imgui::EnemyCount && font) {
                 char countBanner[64];
-                snprintf(countBanner, sizeof(countBanner), "ENEMY: %d  |  BOTS: %d", foundPlayers, foundBots);
+                snprintf(countBanner, sizeof(countBanner), "ENEMY: %d   BOTS: %d", foundPlayers, foundBots);
                 ImVec2 sz = font->CalcTextSizeA(14.f * uiScale, FLT_MAX, 0.f, countBanner);
                 draw->AddRectFilled(ImVec2(ScreenW * 0.5f - sz.x * 0.5f - 10.f, 64.f * uiScale),
                                     ImVec2(ScreenW * 0.5f + sz.x * 0.5f + 10.f, 88.f * uiScale),
-                                    IM_COL32(15, 10, 20, 220), 6.f * uiScale);
-                draw->AddText(font, 14.f * uiScale, ImVec2(ScreenW * 0.5f - sz.x * 0.5f, 68.f * uiScale), IM_COL32(255, 230, 80, 255), countBanner);
+                                    IM_COL32(10, 25, 40, 230), 7.f * uiScale);
+                draw->AddRect(ImVec2(ScreenW * 0.5f - sz.x * 0.5f - 10.f, 64.f * uiScale),
+                              ImVec2(ScreenW * 0.5f + sz.x * 0.5f + 10.f, 88.f * uiScale),
+                              IM_COL32(25, 210, 237, 255), 7.f * uiScale, 0, 1.2f);
+                draw->AddText(font, 14.f * uiScale, ImVec2(ScreenW * 0.5f - sz.x * 0.5f, 68.f * uiScale), IM_COL32(255, 255, 255, 255), countBanner);
             }
         }
 
@@ -526,7 +605,7 @@ jobs:
 
                 if (MenDeal) {
                     char status[160];
-                    snprintf(status, sizeof(status), "TW 4.7 | GW:%p | LP:%p | Act:%d | Enm:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeRawActors, g_SafeEnemyCount);
+                    snprintf(status, sizeof(status), "TW 4.7 | Cam:%p | LP:%p | HpOff:0x%lx | Enm:%d", (void*)g_SafeCamMgr, (void*)g_SafeLocalPawn, g_DetectedHpOffset, g_SafeEnemyCount);
                     ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
                 }
                     
