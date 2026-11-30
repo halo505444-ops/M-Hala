@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Clean Offset Patch
+name: Build MAMAHALA TW 4.7 Complete Verified ESP
 
 on:
   push:
@@ -13,62 +13,517 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Extract & Apply Minimal Safe Branding
+    - name: Extract & Patch Project Safely
       run: |
         mkdir -p src
-        unzip -q project.zip -d src
-        cd src/project.zip
+        ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+        echo "Found zip file: $ZIP_FILE"
+        unzip -q "$ZIP_FILE" -d src
 
-        # ١. گۆڕینی تەنها ناوی HMOOD بۆ MAMAHALA و تێلیگرام بەبێ دەستکاریکردنی سۆنیک و Metal
+        # دۆزینەوەی فۆڵدەری سەرەکیی پڕۆژەکە بە شێوەی خۆکار
+        PROJ_FILE=$(find src -name "HMOOD_FUCK_MAX.xcodeproj" | head -n 1)
+        PROJ_DIR=$(dirname "$PROJ_FILE")
+        echo "Project directory: $PROJ_DIR"
+        cd "$PROJ_DIR"
+
+        # ١. گۆڕینی تێکستە بینراوەکان و لینکەکان بەبێ تێکدانی ناوی کلاسەکان
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
+        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD VIP"/"MAMAHALA VIP"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. گۆڕینی ئۆفسێتەکانی ناو Engine.mm بۆ TW 4.7.0 بەبێ تێکدانی ناوی گۆڕاوەکانی Aimbot
-        python3 - << 'PYEOF'
+        # ٢. گۆڕینی بانەری سەرەوەی مێنۆکە بۆ MAMAHALA بە لاری + پاراستنی سۆنیک + لابردنی ptrace
+        python3 - << 'MENUEOF'
         import re
+        with open("HMOOD/Menu.mm", "r", encoding="utf-8", errors="ignore") as f:
+            menu = f.read()
 
-        with open("HMOOD/Engine.mm", "r", encoding="utf-8", errors="ignore") as f:
-            eng = f.read()
+        old_brand_block = r"Reference&\s+brand\s*=\s*artwork\(1\);[\s\S]*?c\.text\(540\.f\s*-\s*textWidth\s*\*\s*\.5f,\s*60,\s*\"[^\"]+\",\s*titleSize,\s*White\);\s*\}"
+        new_brand_block = """{
+            ImFont* font = cyberMenuFont ? cyberMenuFont : ImGui::GetFont();
+            const float titleSize = 48.f * c.scale;
+            const char* brandTxt = "MAMAHALA";
+            const float textWidth = font->CalcTextSizeA(titleSize, FLT_MAX, 0.f, brandTxt).x;
+            const ImVec2 centerPos = c.p(525.f, 54.f);
+            const float startX = centerPos.x - textWidth * 0.5f;
+            const float startY = centerPos.y;
+            const float skew = 0.25f;
 
-        # گۆڕینی GUObjectArray و GNames بۆ TW 4.7.0
-        eng = eng.replace(
-            'if([BundID containsString:@"com.tencent.ig"]){',
-            'return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@"com.tencent.ig"]){'
-        )
-        eng = eng.replace(
-            'if([BundID containsString:@"ig"]){',
-            'return *(TNameEntryArray**)getRealOffset(0x10AD408F0);\n  if([BundID containsString:@"ig"]){'
-        )
+            auto DrawItalicBrand = [&](float ox, float oy, ImU32 col) {
+                int vStart = c.dl->VtxBuffer.Size;
+                c.dl->AddText(font, titleSize, ImVec2(startX + ox * c.scale, startY + oy * c.scale), col, brandTxt);
+                for (int i = vStart; i < c.dl->VtxBuffer.Size; ++i) {
+                    float dy = c.dl->VtxBuffer[i].pos.y - (startY + oy * c.scale);
+                    c.dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skew;
+                }
+            };
 
-        # گۆڕینی ئۆفسێتی GWorld لەناو GetFullWorld
-        eng = re.sub(
-            r"(GetFullWorld\s*\(\s*\)\s*\{)",
-            r"\1\n  return *(decltype(GetFullWorld())*)getRealOffset(0x10B196400);",
-            eng,
-            count=1
-        )
+            DrawItalicBrand(3.5f, 3.5f, IM_COL32(10, 0, 0, 240));
+            DrawItalicBrand(1.8f, 1.8f, IM_COL32(220, 15, 45, 255));
+            DrawItalicBrand(0.0f, 0.0f, IM_COL32(255, 255, 255, 255));
+        }"""
 
-        # ناچالاککردنی جێبەجێبوونی Aimbot تەنها لەناو مەرجی ifـدا بێ گۆڕینی ناوی گۆڕاوەکان
-        eng = re.sub(
-            r"if\s*\(\s*Settings::Aimbot::Tick\s*\)",
-            "if (false)",
-            eng
-        )
-        eng = re.sub(
-            r"if\s*\(\s*Settings::Aimbot::SilentAimSettings::Enable\s*\)",
-            "if (false)",
-            eng
-        )
+        menu = re.sub(old_brand_block, new_brand_block, menu, count=1)
+        menu = menu.replace("pg_deny_debugger();", "// pg_deny_debugger();")
 
-        with open("HMOOD/Engine.mm", "w", encoding="utf-8") as f:
-            f.write(eng)
-        PYEOF
+        with open("HMOOD/Menu.mm", "w", encoding="utf-8") as f:
+            f.write(menu)
+        MENUEOF
+
+        # ٣. دانانی Engine.mmـی تەواو لەگەڵ هەموو فەنکشنە پێویستەکانی esp.h و خوێندنەوەی پارێزراوی TW 4.7.0 ESP
+        cat << 'EOF' > HMOOD/Engine.mm
+        // MAMAHALA - TW 4.7.0 Safe ESP Only
+
+        #import "Engine.h"
+        #include "menu.h"
+        #include "esp.h"
+        #import "mahoa.h"
+        #include "sys/mman.h"
+        #include "Tools.h"
+        #include <stdio.h>
+        #include <stdint.h>
+        #import <sys/utsname.h>
+        #include <string>
+        #include <vector>
+        #include <locale>
+        #include <codecvt>
+        #include <sys/sysctl.h>
+        #include <signal.h>
+        #include <unistd.h>
+        #include <math.h>
+        #include <cmath>
+        #include <limits>
+        #include <chrono>
+        #include <tuple>
+        #include <map>
+        #include <dlfcn.h>
+        #include <stdlib.h>
+        #include <filesystem>
+        #import <mach-o/dyld.h>
+        #import <mach/mach.h>
+        #import <QuartzCore/QuartzCore.h>
+        #import "HideFunsion.h"
+
+        #include "Vector3.hpp"
+        #include "Vector2.hpp"
+        #import <Foundation/Foundation.h>
+        #import "UE4.h"
+        #import "PubgLoad.h"
+        #include "imgui.h"
+        #import "HeeeNoScreenShotView.h"
+        #import "ini_rw.h"
+
+        #define ImClamp(X, MIN, MAX) ((X) < (MIN) ? (MIN) : ((X) > (MAX) ? (MAX) : (X)))
+        #define kWidth  [UIScreen mainScreen].bounds.size.width
+        #define kHeight [UIScreen mainScreen].bounds.size.height
+
+        #define HMOOD_METALBIEW_IMPLEMENTATION
+        #include "ESP/Engine_2.h"
+        #undef HMOOD_METALBIEW_IMPLEMENTATION
+
+        typedef uintptr_t kaddr;
+        using namespace std;
+        using namespace SDK;
+
+        ASTExtraPlayerCharacter *g_LocalPlayer = nullptr;
+        ASTExtraPlayerController *g_PlayerController = nullptr;
+
+        template<typename T>
+        static T SafeRead(uintptr_t addr) {
+            T val{};
+            if (addr < 0x100000000 || addr > 0x4000000000) return val;
+            vm_size_t outSize = 0;
+            kern_return_t kr = vm_read_overwrite(mach_task_self(), (vm_address_t)addr, sizeof(T), (vm_address_t)&val, &outSize);
+            if (kr != KERN_SUCCESS || outSize != sizeof(T)) return T{};
+            return val;
+        }
+
+        static bool IsValidAddr(uintptr_t addr) {
+            if (addr < 0x100000000 || addr > 0x4000000000) return false;
+            uint8_t test = 0;
+            vm_size_t outSize = 0;
+            return vm_read_overwrite(mach_task_self(), (vm_address_t)addr, 1, (vm_address_t)&test, &outSize) == KERN_SUCCESS;
+        }
+
+        kaddr getRealOffset(kaddr offset) {
+            static kaddr gameSlide = 0;
+            if (gameSlide == 0) {
+                uint32_t count = _dyld_image_count();
+                for (uint32_t i = 0; i < count; i++) {
+                    const char *name = _dyld_get_image_name(i);
+                    if (name && strstr(name, ".app/") && !strstr(name, ".dylib") && !strstr(name, ".framework")) {
+                        gameSlide = (kaddr)_dyld_get_image_vmaddr_slide(i);
+                        break;
+                    }
+                }
+            }
+            return gameSlide + offset;
+        }
+
+        struct MVec3 { float X, Y, Z; };
+        struct MRot  { float Pitch, Yaw, Roll; };
+
+        static bool SafeW2S(MVec3 WorldLocation, MVec3 CamLoc, MRot CamRot, float FOV, float W, float H, ImVec2 &Out) {
+            const float PI_VAL = 3.14159265f;
+            float radPitch = CamRot.Pitch * PI_VAL / 180.0f;
+            float radYaw   = CamRot.Yaw   * PI_VAL / 180.0f;
+            float radRoll  = CamRot.Roll  * PI_VAL / 180.0f;
+
+            float SP = sinf(radPitch), CP = cosf(radPitch);
+            float SY = sinf(radYaw),   CY = cosf(radYaw);
+            float SR = sinf(radRoll),  CR = cosf(radRoll);
+
+            MVec3 vAxisX = { CP * CY, CP * SY, SP };
+            MVec3 vAxisY = { SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP };
+            MVec3 vAxisZ = { -(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP };
+
+            MVec3 vDelta = { WorldLocation.X - CamLoc.X, WorldLocation.Y - CamLoc.Y, WorldLocation.Z - CamLoc.Z };
+            MVec3 vTransformed = {
+                vDelta.X * vAxisY.X + vDelta.Y * vAxisY.Y + vDelta.Z * vAxisY.Z,
+                vDelta.X * vAxisZ.X + vDelta.Y * vAxisZ.Y + vDelta.Z * vAxisZ.Z,
+                vDelta.X * vAxisX.X + vDelta.Y * vAxisX.Y + vDelta.Z * vAxisX.Z
+            };
+
+            if (vTransformed.Z < 1.0f) return false;
+            float ScreenCenterX = W * 0.5f;
+            float ScreenCenterY = H * 0.5f;
+            float fovTan = tanf(FOV * PI_VAL / 360.0f);
+            if (fovTan <= 0.001f) fovTan = 1.0f;
+
+            Out.x = ScreenCenterX + vTransformed.X * (ScreenCenterX / fovTan) / vTransformed.Z;
+            Out.y = ScreenCenterY - vTransformed.Y * (ScreenCenterX / fovTan) / vTransformed.Z;
+            return (Out.x >= -100.f && Out.x <= W + 100.f && Out.y >= -100.f && Out.y <= H + 100.f);
+        }
+
+        static uintptr_t g_SafeWorld = 0;
+        static uintptr_t g_SafeLocalPawn = 0;
+        static int g_SafeEnemyCount = 0;
+
+        static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
+            static CFTimeInterval initTimer = 0;
+            if (initTimer == 0) initTimer = CACurrentMediaTime();
+            if (CACurrentMediaTime() - initTimer < 5.0) return;
+
+            // GWorld Offset for PUBG Mobile TW 4.7.0
+            uintptr_t world = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
+            if (!IsValidAddr(world)) {
+                g_SafeWorld = 0;
+                g_SafeLocalPawn = 0;
+                g_SafeEnemyCount = 0;
+                return;
+            }
+            g_SafeWorld = world;
+
+            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
+            if (!IsValidAddr(pLevel)) return;
+
+            uintptr_t gameInst = SafeRead<uintptr_t>(world + 0x180);
+            if (!IsValidAddr(gameInst)) gameInst = SafeRead<uintptr_t>(world + 0x188);
+            uintptr_t pc = 0;
+            if (IsValidAddr(gameInst)) {
+                uintptr_t lpArray = SafeRead<uintptr_t>(gameInst + 0x38);
+                uintptr_t localPlayer = SafeRead<uintptr_t>(lpArray);
+                if (IsValidAddr(localPlayer)) {
+                    pc = SafeRead<uintptr_t>(localPlayer + 0x30);
+                }
+            }
+            if (!IsValidAddr(pc)) {
+                uintptr_t netDriver = SafeRead<uintptr_t>(world + 0x38);
+                uintptr_t serverConn = SafeRead<uintptr_t>(netDriver + 0x78);
+                pc = SafeRead<uintptr_t>(serverConn + 0x30);
+            }
+            if (!IsValidAddr(pc)) return;
+
+            uintptr_t localPawn = SafeRead<uintptr_t>(pc + 0x330);
+            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x328);
+            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x338);
+            g_SafeLocalPawn = localPawn;
+
+            uintptr_t camMgr = SafeRead<uintptr_t>(pc + 0x348);
+            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x340);
+            if (!IsValidAddr(camMgr)) camMgr = SafeRead<uintptr_t>(pc + 0x350);
+            if (!IsValidAddr(camMgr)) return;
+
+            MVec3 camLoc = SafeRead<MVec3>(camMgr + 0x1010 + 0x10);
+            MRot  camRot = SafeRead<MRot>(camMgr + 0x1010 + 0x1C);
+            float camFov = SafeRead<float>(camMgr + 0x1010 + 0x28);
+            if (camFov < 10.f || camFov > 150.f) {
+                camLoc = SafeRead<MVec3>(camMgr + 0x1A10);
+                camRot = SafeRead<MRot>(camMgr + 0x1A1C);
+                camFov = SafeRead<float>(camMgr + 0x1A28);
+            }
+            if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
+
+            uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
+            int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
+            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) {
+                actorData = SafeRead<uintptr_t>(pLevel + 0xA8);
+                actorCount = SafeRead<int32_t>(pLevel + 0xB0);
+            }
+            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) return;
+
+            int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
+            ImDrawList *draw = ImGui::GetForegroundDrawList();
+            if (!draw) return;
+            ImFont* font = cyberMenuFont ? cyberMenuFont : mainFont;
+            const float uiScale = ImClamp(ScreenH / 592.f, 0.55f, 1.4f);
+
+            int foundPlayers = 0;
+            int foundBots = 0;
+
+            for (int i = 0; i < actorCount; i++) {
+                uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
+                if (!IsValidAddr(actor) || actor == localPawn) continue;
+
+                float health = SafeRead<float>(actor + 0x9C8);
+                float maxHealth = SafeRead<float>(actor + 0x9CC);
+                if (maxHealth < 90.f || maxHealth > 250.f || health <= 0.f || health > maxHealth) continue;
+
+                int32_t teamID = SafeRead<int32_t>(actor + 0x670);
+                if (myTeam > 0 && teamID == myTeam) continue;
+
+                bool isBot = SafeRead<bool>(actor + 0x688);
+                if (imgui::HideBot && isBot) continue;
+
+                uintptr_t rootComp = SafeRead<uintptr_t>(actor + 0x158);
+                if (!IsValidAddr(rootComp)) rootComp = SafeRead<uintptr_t>(actor + 0x160);
+                if (!IsValidAddr(rootComp)) continue;
+
+                MVec3 pos = SafeRead<MVec3>(rootComp + 0x160);
+                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) pos = SafeRead<MVec3>(rootComp + 0x11C);
+                if (pos.X == 0.f && pos.Y == 0.f && pos.Z == 0.f) continue;
+
+                float dx = pos.X - camLoc.X, dy = pos.Y - camLoc.Y, dz = pos.Z - camLoc.Z;
+                float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
+                float maxDist = (ESPMaxDistance > 10.f) ? ESPMaxDistance : 450.f;
+                if (distMeters > maxDist) continue;
+
+                if (isBot) foundBots++; else foundPlayers++;
+                if (!imgui::ESP) continue;
+
+                MVec3 headPos = { pos.X, pos.Y, pos.Z + 75.f };
+                MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
+                ImVec2 sHead, sFoot;
+
+                if (SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
+                    SafeW2S(footPos, camLoc, camRot, camFov, ScreenW, ScreenH, sFoot)) {
+                    float boxH = fabsf(sFoot.y - sHead.y);
+                    float boxW = boxH * 0.52f;
+                    ImU32 col = isBot ? IM_COL32(0, 220, 255, 255) : IM_COL32(255, 30, 85, 255);
+
+                    if (imgui::Boxes) {
+                        draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
+                    }
+                    if (imgui::Line) {
+                        draw->AddLine(ImVec2(ScreenW * 0.5f, 94.f * uiScale), ImVec2(sHead.x, sHead.y), col, 1.2f);
+                    }
+                    if (imgui::Health) {
+                        float hpRatio = health / maxHealth;
+                        draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
+                    }
+                    if (imgui::TeamID) {
+                        char teamTxt[24];
+                        snprintf(teamTxt, sizeof(teamTxt), "T:%d", teamID);
+                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sHead.x - 14.f, sHead.y - 16.f), IM_COL32(255, 220, 0, 255), teamTxt);
+                    }
+                    if (imgui::Distance) {
+                        char distTxt[32];
+                        snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
+                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
+                    }
+                }
+            }
+            g_SafeEnemyCount = foundPlayers + foundBots;
+
+            if (imgui::ESP && (imgui::EnemyCount || imgui::Line)) {
+                DrawMenuHudBadge(draw, ImVec2(ScreenW * 0.5f, 32.f * uiScale), 60.f * uiScale);
+            }
+            if (imgui::ESP && imgui::EnemyCount && font) {
+                char countBanner[64];
+                snprintf(countBanner, sizeof(countBanner), "ENEMY: %d  |  BOTS: %d", foundPlayers, foundBots);
+                ImVec2 sz = font->CalcTextSizeA(14.f * uiScale, FLT_MAX, 0.f, countBanner);
+                draw->AddRectFilled(ImVec2(ScreenW * 0.5f - sz.x * 0.5f - 10.f, 64.f * uiScale),
+                                    ImVec2(ScreenW * 0.5f + sz.x * 0.5f + 10.f, 88.f * uiScale),
+                                    IM_COL32(15, 10, 20, 220), 6.f * uiScale);
+                draw->AddText(font, 14.f * uiScale, ImVec2(ScreenW * 0.5f - sz.x * 0.5f, 68.f * uiScale), IM_COL32(255, 230, 80, 255), countBanner);
+            }
+        }
+
+        @implementation metalbiew
+        INI* config;
+
+        - (MTKView *)mtkView {
+            return (MTKView *)self.view;
+        }
+
+        - (void)loadView {
+            self.view = [[MTKView alloc] initWithFrame:CGRectMake(0, 0, kWidth, kHeight)];
+        }
+
+        - (void)viewDidLoad {
+            [super viewDidLoad];
+            self.mtkView.device = self.device;
+            self.mtkView.delegate = self;
+            self.mtkView.clearColor = MTLClearColorMake(0, 0, 0, 0);
+            self.mtkView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:0];
+            self.mtkView.clipsToBounds = YES;
+        }
+
+        - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil {
+            self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
+            NSString *documentsDirectory = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+            NSFileManager *fileManager = [NSFileManager defaultManager];
+            NSString *filePath = [documentsDirectory stringByAppendingPathComponent:@"IMGUI.ini"];
+
+            if (![fileManager fileExistsAtPath:filePath]) {
+                [fileManager createFileAtPath:filePath contents:[NSData data] attributes:nil];
+            }
+
+            config = ini_load((char*)filePath.UTF8String);
+            _device = MTLCreateSystemDefaultDevice();
+            _commandQueue = [_device newCommandQueue];
+            if (!self.device) abort();
+            
+            IMGUI_CHECKVERSION();
+            ImGui::CreateContext();
+            ImGui::StyleColorsDark();
+            ImGuiIO& io = ImGui::GetIO(); (void)io;
+
+            ApplyImGuiStyle();
+            InitializeMenuFonts(io);
+            ImGui_ImplMetal_Init(_device);
+            
+            return self;
+        }
+
+        namespace Settings { int Tab = 0; }
+        namespace Variables { int ActiveTab = 1; }
+
+        - (void)drawInMTKView:(MTKView*)view {
+            [[HideFunsion sharedManager] addView:view isStreaming:hideHacker MenDeal:MenDeal];
+
+            ImGuiIO& io = ImGui::GetIO();
+            io.DisplaySize.x = view.bounds.size.width;
+            io.DisplaySize.y = view.bounds.size.height;
+            aimDisplayWidth.store(io.DisplaySize.x, std::memory_order_relaxed);
+            aimDisplayHeight.store(io.DisplaySize.y, std::memory_order_relaxed);
+
+            static bool s_configLoaded = false;
+            if (!s_configLoaded) { [self readIniConfig]; s_configLoaded = true; }
+            
+            CGFloat framebufferScale = view.window.screen.nativeScale ?: [UIScreen mainScreen].nativeScale;
+            io.DisplayFramebufferScale = ImVec2(framebufferScale, framebufferScale);
+            io.DeltaTime = 1.0f / float(view.preferredFramesPerSecond ?: 60);
+            
+            id<MTLCommandBuffer> commandBuffer = [self.commandQueue commandBuffer];
+            [self.view setUserInteractionEnabled:(MenDeal ? YES : NO)];
+
+            MTLRenderPassDescriptor* renderPassDescriptor = view.currentRenderPassDescriptor;
+            if (renderPassDescriptor != nil) {
+                id <MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:renderPassDescriptor];
+                [renderEncoder pushDebugGroup:@""];
+                
+                ImGui_ImplMetal_NewFrame(renderPassDescriptor);
+                ImGui::NewFrame();
+
+                if (imgui::ESP || MenDeal) {
+                    RunSafeTW47ESPOnly(io.DisplaySize.x, io.DisplaySize.y);
+                }
+
+                RenderMenu();
+
+                if (MenDeal) {
+                    char status[140];
+                    snprintf(status, sizeof(status), "MAMAHALA TW 4.7 | GW:%p | LP:%p | Enemies:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeEnemyCount);
+                    ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
+                }
+                    
+                ImGui::Render();
+                ImDrawData* draw_data = ImGui::GetDrawData();
+                ImGui_ImplMetal_RenderDrawData(draw_data, commandBuffer, renderEncoder);
+                
+                [renderEncoder popDebugGroup];
+                [renderEncoder endEncoding];
+                [commandBuffer presentDrawable:view.currentDrawable];
+            }
+
+            [commandBuffer commit];
+        }
+            
+        -(void) readIniConfig {
+            if (config) {
+                ini_remove(config,(char*)"modSkin",nullptr);
+                ini_remove(config,(char*)"modSwitch",nullptr);
+            }
+            imgui::ESP         = configManager::readBoolean(config, "ESP", "ESP", false);
+            imgui::Health      = configManager::readBoolean(config, "ESP", "HEALTH", false);
+            imgui::Line        = configManager::readBoolean(config, "ESP", "LINE", false);
+            imgui::Name        = configManager::readBoolean(config, "ESP", "NAME", false);
+            imgui::TeamID      = configManager::readBoolean(config, "ESP", "TEAM_ID", false);
+            imgui::Distance    = configManager::readBoolean(config, "ESP", "DISTANCE", false);
+            imgui::EnemyCount  = configManager::readBoolean(config, "ESP", "ENEMY_COUNT", false);
+            imgui::Weapon      = configManager::readBoolean(config, "ESP", "WEAPON", false);
+            imgui::Bone        = configManager::readBoolean(config, "ESP", "BONE", false);
+            imgui::GameInfo    = configManager::readBoolean(config, "ESP", "GAME_INFO", false);
+            imgui::EnemyAiming = configManager::readBoolean(config, "ESP", "ENEMY_AIMING", false);
+            imgui::Alert360    = configManager::readBoolean(config, "ESP", "ALERT_360", false);
+            IsStyle            = configManager::readInteger(config, "ESP", "STYLE", 1);
+            imgui::Boxes       = configManager::readBoolean(config, "ESP", "BOXES", false);
+            imgui::Items       = configManager::readBoolean(config, "ESP", "ITEMS", false);
+            imgui::Lootbox     = configManager::readBoolean(config, "ESP", "LOOTBOX", false);
+            imgui::Vehicle     = configManager::readBoolean(config, "ESP", "VEHICLE", false);
+            SetMenuLanguage(configManager::readInteger(config, "SYSTEM", "LANGUAGE", 0));
+            hideHacker         = configManager::readBoolean(config, "SYSTEM", "HIDERECORD", false);
+        }
+
+        - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {}
+
+        - (void)updateIOWithTouchEvent:(UIEvent *)event {
+            UITouch *anyTouch = event.allTouches.anyObject;
+            CGPoint touchLocation = [anyTouch locationInView:self.view];
+            ImGuiIO &io = ImGui::GetIO();
+            io.MousePos = ImVec2(touchLocation.x, touchLocation.y);
+            
+            BOOL hasActiveTouch = NO;
+            for (UITouch *touch in event.allTouches) {
+                if (touch.phase != UITouchPhaseEnded && touch.phase != UITouchPhaseCancelled) {
+                    hasActiveTouch = YES;
+                    break;
+                }
+            }
+            io.MouseDown[0] = hasActiveTouch;
+        }
+
+        - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
+        - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
+        - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
+        - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
+
+        const char *GetVehicleName(ASTExtraVehicleBase *Vehicle) { return "Vehicle"; }
+        FVector GetBoneLocationByName(ASTExtraPlayerCharacter *Actor, const char *BoneName) { return FVector(); }
+        ASTExtraPlayerCharacter* GetTargetByCrossDist() { return nullptr; }
+        long obbbbl() { return getRealOffset(0x10AF7CE68); }
+        UWorld *GEWorld = nullptr;
+        UWorld *GetFullWorld() { return nullptr; }
+        TNameEntryArray *GetGNames() { return nullptr; }
+        void ResetGuestAccount() {}
+        void *RTL_language() { return 0; }
+
+        + (void)load {}
+        + (void)load1 {}
+
+        @end
+        EOF
+
+        # ٤. چالاککردنی IsLogin لەناو فایلەکاندا
+        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
+        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
 
     - name: Build Dylib
       run: |
         set -o pipefail
-        xcodebuild -project src/project.zip/HMOOD_FUCK_MAX.xcodeproj \
+        PROJ_FILE=$(find src -name "HMOOD_FUCK_MAX.xcodeproj" | head -n 1)
+        xcodebuild -project "$PROJ_FILE" \
         -alltargets \
         -configuration Release \
         -sdk iphoneos \
