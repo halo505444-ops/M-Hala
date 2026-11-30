@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Complete Verified ESP
+name: Build MAMAHALA TW 4.7 Official Offsets ESP
 
 on:
   push:
@@ -17,16 +17,13 @@ jobs:
       run: |
         mkdir -p src
         ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-        echo "Found zip file: $ZIP_FILE"
         unzip -q "$ZIP_FILE" -d src
 
-        # دۆزینەوەی فۆڵدەری سەرەکیی پڕۆژەکە بە شێوەی خۆکار
         PROJ_FILE=$(find src -name "HMOOD_FUCK_MAX.xcodeproj" | head -n 1)
         PROJ_DIR=$(dirname "$PROJ_FILE")
-        echo "Project directory: $PROJ_DIR"
         cd "$PROJ_DIR"
 
-        # ١. گۆڕینی تێکستە بینراوەکان و لینکەکان بەبێ تێکدانی ناوی کلاسەکان
+        # ١. گۆڕینی تێکستە بینراوەکان و لینکەکان
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD VIP"/"MAMAHALA VIP"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
@@ -70,9 +67,9 @@ jobs:
             f.write(menu)
         MENUEOF
 
-        # ٣. دانانی Engine.mmـی تەواو لەگەڵ هەموو فەنکشنە پێویستەکانی esp.h و خوێندنەوەی پارێزراوی TW 4.7.0 ESP
+        # ٣. دانانی Engine.mm بە ئۆفسێتە فەرمییەکانی TW 4.7.0 (GWorld Func: 0x1022EF72C, GUObject: 0x10AF7CE68, ActorDecry: 0x1068B0B30)
         cat << 'EOF' > HMOOD/Engine.mm
-        // MAMAHALA - TW 4.7.0 Safe ESP Only
+        // MAMAHALA - TW 4.7.0 Official Offsets Safe ESP
 
         #import "Engine.h"
         #include "menu.h"
@@ -160,6 +157,63 @@ jobs:
             return gameSlide + offset;
         }
 
+        // ئۆفسێتە فەرمییەکانی TW 4.7.0
+        static constexpr kaddr kTW47_GUObjectArray   = 0x10AF7CE68;
+        static constexpr kaddr kTW47_GNameFunction   = 0x10553879C;
+        static constexpr kaddr kTW47_GWorldData      = 0x10B196400;
+        static constexpr kaddr kTW47_GWorldFunction  = 0x1022EF72C;
+        static constexpr kaddr kTW47_GNameData       = 0x10AD408F0;
+        static constexpr kaddr kTW47_ActorDecryFunc  = 0x1068B0B30;
+
+        struct SimpleTArray {
+            uintptr_t Data;
+            int32_t Count;
+            int32_t Max;
+        };
+
+        static uintptr_t GetTW47DecryptedWorld() {
+            // ١. بەکارهێنانی GWorld Function: 0x1022EF72C
+            uintptr_t fnAddr = getRealOffset(kTW47_GWorldFunction);
+            if (IsValidAddr(fnAddr)) {
+                typedef uintptr_t (*GetWorldFn)();
+                uintptr_t w = ((GetWorldFn)fnAddr)();
+                if (IsValidAddr(w)) return w;
+            }
+            // ٢. تاقیکردنەوەی GWorld Data: 0x10B196400
+            uintptr_t dataAddr = getRealOffset(kTW47_GWorldData);
+            uintptr_t wData = SafeRead<uintptr_t>(dataAddr);
+            if (IsValidAddr(wData)) return wData;
+            return 0;
+        }
+
+        static SimpleTArray GetDecryptedActors(uintptr_t pLevel) {
+            SimpleTArray res{0, 0, 0};
+            if (!IsValidAddr(pLevel)) return res;
+
+            // ١. هەوڵدان بە فەنکشنی ActorArray Decry: 0x1068B0B30
+            uintptr_t decryFnAddr = getRealOffset(kTW47_ActorDecryFunc);
+            if (IsValidAddr(decryFnAddr)) {
+                typedef SimpleTArray* (*DecryActorsFn)(uintptr_t);
+                SimpleTArray* arrPtr = ((DecryActorsFn)decryFnAddr)(pLevel + 0xA0);
+                if (IsValidAddr((uintptr_t)arrPtr)) {
+                    SimpleTArray tmp = SafeRead<SimpleTArray>((uintptr_t)arrPtr);
+                    if (IsValidAddr(tmp.Data) && tmp.Count > 0 && tmp.Count <= 3000) {
+                        return tmp;
+                    }
+                }
+            }
+
+            // ٢. خوێندنەوەی ڕاستەوخۆی ئۆفسێتە باوەکانی PersistentLevel
+            const uintptr_t offsets[] = { 0xA0, 0xA8, 0x98, 0xB0 };
+            for (uintptr_t off : offsets) {
+                SimpleTArray tmp = SafeRead<SimpleTArray>(pLevel + off);
+                if (IsValidAddr(tmp.Data) && tmp.Count > 0 && tmp.Count <= 3000) {
+                    return tmp;
+                }
+            }
+            return res;
+        }
+
         struct MVec3 { float X, Y, Z; };
         struct MRot  { float Pitch, Yaw, Roll; };
 
@@ -198,18 +252,19 @@ jobs:
         static uintptr_t g_SafeWorld = 0;
         static uintptr_t g_SafeLocalPawn = 0;
         static int g_SafeEnemyCount = 0;
+        static int g_SafeRawActors = 0;
 
         static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
             static CFTimeInterval initTimer = 0;
             if (initTimer == 0) initTimer = CACurrentMediaTime();
             if (CACurrentMediaTime() - initTimer < 5.0) return;
 
-            // GWorld Offset for PUBG Mobile TW 4.7.0
-            uintptr_t world = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
+            uintptr_t world = GetTW47DecryptedWorld();
             if (!IsValidAddr(world)) {
                 g_SafeWorld = 0;
                 g_SafeLocalPawn = 0;
                 g_SafeEnemyCount = 0;
+                g_SafeRawActors = 0;
                 return;
             }
             g_SafeWorld = world;
@@ -254,13 +309,9 @@ jobs:
             }
             if (camFov < 10.f || camFov > 150.f) camFov = 90.f;
 
-            uintptr_t actorData = SafeRead<uintptr_t>(pLevel + 0xA0);
-            int32_t actorCount = SafeRead<int32_t>(pLevel + 0xA8);
-            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) {
-                actorData = SafeRead<uintptr_t>(pLevel + 0xA8);
-                actorCount = SafeRead<int32_t>(pLevel + 0xB0);
-            }
-            if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) return;
+            SimpleTArray actors = GetDecryptedActors(pLevel);
+            g_SafeRawActors = actors.Count;
+            if (!IsValidAddr(actors.Data) || actors.Count <= 0 || actors.Count > 3000) return;
 
             int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
             ImDrawList *draw = ImGui::GetForegroundDrawList();
@@ -271,8 +322,8 @@ jobs:
             int foundPlayers = 0;
             int foundBots = 0;
 
-            for (int i = 0; i < actorCount; i++) {
-                uintptr_t actor = SafeRead<uintptr_t>(actorData + i * sizeof(uintptr_t));
+            for (int i = 0; i < actors.Count; i++) {
+                uintptr_t actor = SafeRead<uintptr_t>(actors.Data + i * sizeof(uintptr_t));
                 if (!IsValidAddr(actor) || actor == localPawn) continue;
 
                 float health = SafeRead<float>(actor + 0x9C8);
@@ -311,13 +362,14 @@ jobs:
                     float boxW = boxH * 0.52f;
                     ImU32 col = isBot ? IM_COL32(0, 220, 255, 255) : IM_COL32(255, 30, 85, 255);
 
-                    if (imgui::Boxes) {
+                    bool drawAnyOption = imgui::Boxes || imgui::Line || imgui::Health || imgui::Distance || imgui::TeamID || imgui::Name;
+                    if (imgui::Boxes || !drawAnyOption) {
                         draw->AddRect(ImVec2(sHead.x - boxW * 0.5f, sHead.y), ImVec2(sHead.x + boxW * 0.5f, sFoot.y), col, 0.f, 0, 1.6f);
                     }
                     if (imgui::Line) {
                         draw->AddLine(ImVec2(ScreenW * 0.5f, 94.f * uiScale), ImVec2(sHead.x, sHead.y), col, 1.2f);
                     }
-                    if (imgui::Health) {
+                    if (imgui::Health || !drawAnyOption) {
                         float hpRatio = health / maxHealth;
                         draw->AddRectFilled(ImVec2(sHead.x - boxW * 0.5f - 5.f, sFoot.y - boxH * hpRatio), ImVec2(sHead.x - boxW * 0.5f - 2.f, sFoot.y), IM_COL32(0, 255, 80, 255));
                     }
@@ -326,7 +378,7 @@ jobs:
                         snprintf(teamTxt, sizeof(teamTxt), "T:%d", teamID);
                         if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sHead.x - 14.f, sHead.y - 16.f), IM_COL32(255, 220, 0, 255), teamTxt);
                     }
-                    if (imgui::Distance) {
+                    if (imgui::Distance || !drawAnyOption) {
                         char distTxt[32];
                         snprintf(distTxt, sizeof(distTxt), "[%.0fm]", distMeters);
                         if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sFoot.x - 16.f, sFoot.y + 2.f), IM_COL32(255, 255, 255, 255), distTxt);
@@ -433,8 +485,8 @@ jobs:
                 RenderMenu();
 
                 if (MenDeal) {
-                    char status[140];
-                    snprintf(status, sizeof(status), "MAMAHALA TW 4.7 | GW:%p | LP:%p | Enemies:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeEnemyCount);
+                    char status[160];
+                    snprintf(status, sizeof(status), "TW 4.7 | GW:%p | LP:%p | Act:%d | Enm:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeRawActors, g_SafeEnemyCount);
                     ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
                 }
                     
@@ -502,9 +554,9 @@ jobs:
         const char *GetVehicleName(ASTExtraVehicleBase *Vehicle) { return "Vehicle"; }
         FVector GetBoneLocationByName(ASTExtraPlayerCharacter *Actor, const char *BoneName) { return FVector(); }
         ASTExtraPlayerCharacter* GetTargetByCrossDist() { return nullptr; }
-        long obbbbl() { return getRealOffset(0x10AF7CE68); }
+        long obbbbl() { return getRealOffset(kTW47_GUObjectArray); }
         UWorld *GEWorld = nullptr;
-        UWorld *GetFullWorld() { return nullptr; }
+        UWorld *GetFullWorld() { return (UWorld*)GetTW47DecryptedWorld(); }
         TNameEntryArray *GetGNames() { return nullptr; }
         void ResetGuestAccount() {}
         void *RTL_language() { return 0; }
@@ -515,7 +567,7 @@ jobs:
         @end
         EOF
 
-        # ٤. چالاککردنی IsLogin لەناو فایلەکاندا
+        # ٤. چالاککردنی IsLogin
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
 
