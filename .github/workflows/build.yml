@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Exact 4.7 LocalPlayers ESP
+name: Build MAMAHALA TW 4.7 Working ESP
 
 on:
   push:
@@ -67,9 +67,9 @@ jobs:
             f.write(menu)
         MENUEOF
 
-        # ٣. دانانی Engine.mm بە ئۆفسێتی LocalPlayers (0x0048) و PlayerCameraManager (0x0548)ـی SDKـی 4.7.0
+        # ٣. دانانی Engine.mm بە دۆزینەوەی خێرا و بێ لاگی Cam و Player بۆ TW 4.7.0
         cat << 'EOF' > HMOOD/Engine.mm
-        // MAMAHALA - TW 4.7.0 Exact SDK 4.7.0 Offsets ESP
+        // MAMAHALA - TW 4.7.0 Smooth Working ESP
 
         #import "Engine.h"
         #include "menu.h"
@@ -154,18 +154,22 @@ jobs:
             return gameSlide + offset;
         }
 
-        // ئۆفسێتە پشتڕاستکراوەکانی 4.7.0 لە MUELLER SDK IOS 4.7.0
         static constexpr kaddr kTW47_GUObjectArray         = 0x10AF7CE68;
         static constexpr kaddr kOff_AActor_RootComponent   = 0x0208;
         static constexpr kaddr kOff_SceneComp_RelLocation  = 0x01E4;
         static constexpr kaddr kOff_ACharacter_Mesh        = 0x0510;
         static constexpr kaddr kOff_PC_AcknowledgedPawn    = 0x0528;
         static constexpr kaddr kOff_PC_PlayerCameraManager = 0x0548;
-        static constexpr kaddr kOff_GameInst_LocalPlayers  = 0x0048; // لە 4.7.0 چووەتە 0x48 (0x38 ئینکریپتە)
-        static constexpr kaddr kOff_UPlayer_PC             = 0x0030;
 
         struct MVec3 { float X, Y, Z; };
         struct MRot  { float Pitch, Yaw, Roll; };
+
+        struct FUObjectItemRaw {
+            uintptr_t Object;
+            int32_t Flags;
+            int32_t ClusterRootIndex;
+            int32_t SerialNumber;
+        };
 
         static uintptr_t g_CachedGEngine = 0;
         static uintptr_t g_SafeWorld = 0;
@@ -176,93 +180,14 @@ jobs:
         static int g_SafeEnemyCount = 0;
         static uintptr_t g_DetectedHpOffset = 0;
         static uintptr_t g_DetectedCamPovOffset = 0;
+        static uintptr_t g_PlayerClassPtr = 0;
+        static uintptr_t g_BotClassPtr = 0;
+        static std::vector<uintptr_t> g_CachedPlayers;
 
         static inline bool IsValidPos(const MVec3& p) {
             return std::isfinite(p.X) && std::isfinite(p.Y) && std::isfinite(p.Z) &&
-                   fabsf(p.X) > 10.f && fabsf(p.Y) > 10.f &&
+                   fabsf(p.X) > 5.f && fabsf(p.Y) > 5.f &&
                    fabsf(p.X) < 1000000.f && fabsf(p.Y) < 1000000.f && fabsf(p.Z) < 200000.f;
-        }
-
-        static bool IsWorldPtrValid(uintptr_t world) {
-            if (!IsValidAddr(world) || (world & 0x7) != 0) return false;
-            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
-            if (!IsValidAddr(pLevel) || (pLevel & 0x7) != 0) return false;
-            for (uintptr_t off = 0x90; off <= 0xC0; off += 8) {
-                uintptr_t data = SafeRead<uintptr_t>(pLevel + off);
-                int32_t cnt = SafeRead<int32_t>(pLevel + off + 8);
-                if (IsValidAddr(data) && cnt > 0 && cnt < 4000) return true;
-            }
-            return false;
-        }
-
-        // دۆزینەوەی خێرا و بێ لاگی UWorld (هەمان ئەوەی پێشتر GW:0x124acd370ـی دۆزییەوە)
-        static uintptr_t FastGetWorld47() {
-            if (IsWorldPtrValid(g_SafeWorld)) return g_SafeWorld;
-
-            if (IsValidAddr(g_CachedGEngine)) {
-                for (uintptr_t vpOff = 0x700; vpOff <= 0x820; vpOff += 8) {
-                    uintptr_t vp = SafeRead<uintptr_t>(g_CachedGEngine + vpOff);
-                    if (IsValidAddr(vp) && (vp & 0x7) == 0) {
-                        for (uintptr_t wOff = 0x70; wOff <= 0xA0; wOff += 8) {
-                            uintptr_t w = SafeRead<uintptr_t>(vp + wOff);
-                            if (IsWorldPtrValid(w)) return w;
-                        }
-                    }
-                }
-                g_CachedGEngine = 0;
-            }
-
-            static CFTimeInterval lastScan = 0;
-            CFTimeInterval now = CACurrentMediaTime();
-            if (now - lastScan < 2.0) return 0;
-            lastScan = now;
-
-            uintptr_t guObjBase = getRealOffset(kTW47_GUObjectArray);
-            if (!IsValidAddr(guObjBase)) return 0;
-
-            uintptr_t objectsPtr = 0;
-            int32_t numElements = 0;
-            for (uintptr_t off = 0x10; off <= 0x28; off += 8) {
-                uintptr_t ptr = SafeRead<uintptr_t>(guObjBase + off);
-                int32_t cnt = SafeRead<int32_t>(guObjBase + off + 0xC);
-                if (cnt <= 0 || cnt > 600000) cnt = SafeRead<int32_t>(guObjBase + off + 0x10);
-                if (IsValidAddr(ptr) && cnt > 500 && cnt < 600000) {
-                    objectsPtr = ptr;
-                    numElements = cnt;
-                    break;
-                }
-            }
-            if (!IsValidAddr(objectsPtr) || numElements <= 0) return 0;
-
-            uintptr_t firstChunk = SafeRead<uintptr_t>(objectsPtr);
-            bool isChunked = IsValidAddr(firstChunk) && (firstChunk & 0x7) == 0;
-            const int32_t maxScan = (numElements < 90000) ? numElements : 90000;
-
-            for (int32_t i = 0; i < maxScan; i++) {
-                uintptr_t itemAddr = 0;
-                if (isChunked) {
-                    uintptr_t chunk = SafeRead<uintptr_t>(objectsPtr + (i / 65536) * 8);
-                    if (!IsValidAddr(chunk)) break;
-                    itemAddr = chunk + (i % 65536) * 24;
-                } else {
-                    itemAddr = objectsPtr + i * 24;
-                }
-
-                uintptr_t obj = SafeRead<uintptr_t>(itemAddr);
-                if (!IsValidAddr(obj) || (obj & 0x7) != 0) continue;
-
-                for (uintptr_t vpOff = 0x740; vpOff <= 0x7E0; vpOff += 8) {
-                    uintptr_t vp = SafeRead<uintptr_t>(obj + vpOff);
-                    if (!IsValidAddr(vp) || (vp & 0x7) != 0) continue;
-                    uintptr_t w = SafeRead<uintptr_t>(vp + 0x78);
-                    if (!IsWorldPtrValid(w)) w = SafeRead<uintptr_t>(vp + 0x80);
-                    if (IsWorldPtrValid(w)) {
-                        g_CachedGEngine = obj;
-                        return w;
-                    }
-                }
-            }
-            return 0;
         }
 
         static inline bool GetActorPosition47(uintptr_t actor, MVec3 &outPos) {
@@ -285,23 +210,23 @@ jobs:
                 float fov = SafeRead<float>(camMgr + g_DetectedCamPovOffset + 0x18);
                 MVec3 loc = SafeRead<MVec3>(camMgr + g_DetectedCamPovOffset);
                 MRot  rot = SafeRead<MRot>(camMgr + g_DetectedCamPovOffset + 0x0C);
-                if (IsValidPos(loc) && std::isfinite(fov) && fov >= 30.f && fov <= 130.f) {
+                if (IsValidPos(loc) && std::isfinite(fov) && fov >= 25.f && fov <= 135.f) {
                     outLoc = loc; outRot = rot; outFov = fov;
                     return true;
                 }
                 g_DetectedCamPovOffset = 0;
             }
 
-            // گەڕان بەدوای CameraCachePrivate.POV لەناو APlayerCameraManager (دوای 0x04B0)
-            for (uintptr_t off = 0x4C0; off <= 0x1C00; off += 4) {
+            // گەڕان بەدوای CameraCachePrivate.POV لە مەودای فراوانتردا
+            for (uintptr_t off = 0x450; off <= 0x2100; off += 4) {
                 float fov = SafeRead<float>(camMgr + off + 0x18);
-                if (std::isfinite(fov) && fov >= 30.f && fov <= 130.f) {
+                if (std::isfinite(fov) && fov >= 25.f && fov <= 135.f) {
                     MVec3 loc = SafeRead<MVec3>(camMgr + off);
                     MRot  rot = SafeRead<MRot>(camMgr + off + 0x0C);
                     if (IsValidPos(loc) &&
                         std::isfinite(rot.Pitch) && fabsf(rot.Pitch) <= 95.f &&
                         std::isfinite(rot.Yaw) && fabsf(rot.Yaw) <= 365.f &&
-                        fabsf(rot.Roll) < 45.f) {
+                        fabsf(rot.Roll) < 60.f) {
                         g_DetectedCamPovOffset = off;
                         outLoc = loc; outRot = rot; outFov = fov;
                         return true;
@@ -309,6 +234,155 @@ jobs:
                 }
             }
             return false;
+        }
+
+        static bool CheckCharacter47(uintptr_t obj, MVec3 *outPos, float *outHp, float *outMaxHp, int32_t *outTeam, bool *outBot) {
+            if (!IsValidAddr(obj)) return false;
+            uintptr_t mesh = SafeRead<uintptr_t>(obj + kOff_ACharacter_Mesh);
+            if (!IsValidAddr(mesh)) return false;
+
+            MVec3 pos{0, 0, 0};
+            if (!GetActorPosition47(obj, pos)) return false;
+
+            float hp = 100.f, maxHp = 100.f;
+            if (g_DetectedHpOffset != 0) {
+                float h = SafeRead<float>(obj + g_DetectedHpOffset);
+                float mh = SafeRead<float>(obj + g_DetectedHpOffset + 4);
+                if (std::isfinite(h) && std::isfinite(mh) && mh >= 90.f && mh <= 300.f && h >= 0.f && h <= mh) {
+                    hp = h; maxHp = mh;
+                } else {
+                    return false;
+                }
+            } else {
+                bool foundHp = false;
+                for (uintptr_t off = 0x8F8; off <= 0x1500; off += 4) {
+                    float h = SafeRead<float>(obj + off);
+                    float mh = SafeRead<float>(obj + off + 4);
+                    if (std::isfinite(h) && std::isfinite(mh) &&
+                        (mh == 100.f || mh == 120.f || mh == 150.f || mh == 200.f) &&
+                        h > 0.f && h <= mh) {
+                        hp = h; maxHp = mh; g_DetectedHpOffset = off; foundHp = true;
+                        break;
+                    }
+                }
+                if (!foundHp) return false;
+            }
+
+            int32_t team = SafeRead<int32_t>(obj + 0x670);
+            if (team <= 0 || team > 120) team = SafeRead<int32_t>(obj + 0x678);
+            bool isBot = SafeRead<bool>(obj + 0x688) || SafeRead<bool>(obj + 0x690);
+
+            if (outPos) *outPos = pos;
+            if (outHp) *outHp = hp;
+            if (outMaxHp) *outMaxHp = maxHp;
+            if (outTeam) *outTeam = team;
+            if (outBot) *outBot = isBot;
+            return true;
+        }
+
+        static void ScanObjectsFast() {
+            static CFTimeInterval lastScan = 0;
+            CFTimeInterval now = CACurrentMediaTime();
+            double interval = (g_SafeCamMgr != 0 && !g_CachedPlayers.empty()) ? 2.5 : 1.5;
+            if (now - lastScan < interval) return;
+            lastScan = now;
+
+            uintptr_t guObjBase = getRealOffset(kTW47_GUObjectArray);
+            if (!IsValidAddr(guObjBase)) return;
+
+            uintptr_t objectsPtr = 0;
+            int32_t numElements = 0;
+            for (uintptr_t off = 0x10; off <= 0x28; off += 8) {
+                uintptr_t ptr = SafeRead<uintptr_t>(guObjBase + off);
+                int32_t cnt = SafeRead<int32_t>(guObjBase + off + 0xC);
+                if (cnt <= 0 || cnt > 700000) cnt = SafeRead<int32_t>(guObjBase + off + 0x10);
+                if (IsValidAddr(ptr) && cnt > 500 && cnt < 700000) {
+                    objectsPtr = ptr;
+                    numElements = cnt;
+                    break;
+                }
+            }
+            if (!IsValidAddr(objectsPtr) || numElements <= 0) return;
+
+            uintptr_t firstChunk = SafeRead<uintptr_t>(objectsPtr);
+            bool isChunked = IsValidAddr(firstChunk);
+            g_SafeRawActors = numElements;
+
+            std::vector<uintptr_t> playersOut;
+            playersOut.reserve(80);
+            uintptr_t camOut = 0, pcOut = 0, pawnOut = 0, worldOut = 0;
+
+            const int32_t maxScan = (numElements < 196608) ? numElements : 196608;
+            static std::vector<FUObjectItemRaw> chunkBuf(65536);
+
+            int32_t totalChunks = (maxScan + 65535) / 65536;
+            for (int32_t cIdx = 0; cIdx < totalChunks; cIdx++) {
+                int32_t startIdx = cIdx * 65536;
+                int32_t cnt = (maxScan - startIdx > 65536) ? 65536 : (maxScan - startIdx);
+                uintptr_t cAddr = isChunked ? SafeRead<uintptr_t>(objectsPtr + cIdx * 8)
+                                            : (objectsPtr + startIdx * sizeof(FUObjectItemRaw));
+                if (!IsValidAddr(cAddr)) break;
+
+                vm_size_t outSize = 0;
+                if (vm_read_overwrite(mach_task_self(), (vm_address_t)cAddr, cnt * sizeof(FUObjectItemRaw), (vm_address_t)chunkBuf.data(), &outSize) != KERN_SUCCESS) {
+                    break;
+                }
+
+                for (int32_t i = 0; i < cnt; i++) {
+                    uintptr_t obj = chunkBuf[i].Object;
+                    if (!IsValidAddr(obj)) continue;
+
+                    uintptr_t cls = SafeRead<uintptr_t>(obj + 0x10);
+                    if (g_PlayerClassPtr != 0 && (cls == g_PlayerClassPtr || cls == g_BotClassPtr)) {
+                        playersOut.push_back(obj);
+                        continue;
+                    }
+
+                    bool isBot = false;
+                    if (CheckCharacter47(obj, nullptr, nullptr, nullptr, nullptr, &isBot)) {
+                        playersOut.push_back(obj);
+                        if (IsValidAddr(cls)) {
+                            if (isBot && g_BotClassPtr == 0) g_BotClassPtr = cls;
+                            else if (!isBot && g_PlayerClassPtr == 0) g_PlayerClassPtr = cls;
+                        }
+                        continue;
+                    }
+
+                    if (camOut == 0) {
+                        uintptr_t cam = SafeRead<uintptr_t>(obj + kOff_PC_PlayerCameraManager);
+                        if (IsValidAddr(cam)) {
+                            MVec3 tLoc; MRot tRot; float tFov;
+                            if (ReadCamera47(cam, tLoc, tRot, tFov)) {
+                                pcOut = obj;
+                                camOut = cam;
+                                uintptr_t ack = SafeRead<uintptr_t>(obj + kOff_PC_AcknowledgedPawn);
+                                if (!IsValidAddr(ack)) ack = SafeRead<uintptr_t>(obj + 0x04B8);
+                                if (IsValidAddr(ack)) pawnOut = ack;
+                            }
+                        }
+                    }
+
+                    if (worldOut == 0) {
+                        uintptr_t pLevel = SafeRead<uintptr_t>(obj + 0x30);
+                        if (IsValidAddr(pLevel)) {
+                            for (uintptr_t wOff = 0x70; wOff <= 0xA0; wOff += 8) {
+                                uintptr_t vp = SafeRead<uintptr_t>(obj + wOff);
+                                if (IsValidAddr(vp)) {
+                                    uintptr_t w = SafeRead<uintptr_t>(vp + 0x78);
+                                    if (!IsValidAddr(w)) w = SafeRead<uintptr_t>(vp + 0x80);
+                                    if (IsValidAddr(w)) { worldOut = w; break; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!playersOut.empty()) g_CachedPlayers = std::move(playersOut);
+            if (camOut != 0) g_SafeCamMgr = camOut;
+            if (pcOut != 0) g_SafePC = pcOut;
+            if (pawnOut != 0) g_SafeLocalPawn = pawnOut;
+            if (worldOut != 0) g_SafeWorld = worldOut;
         }
 
         static bool SafeW2S(MVec3 WorldLocation, MVec3 CamLoc, MRot CamRot, float FOV, float W, float H, ImVec2 &Out) {
@@ -346,71 +420,20 @@ jobs:
         static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
             if (!imgui::ESP) return;
 
-            uintptr_t world = FastGetWorld47();
-            if (!IsValidAddr(world)) {
-                g_SafeWorld = 0; g_SafePC = 0; g_SafeCamMgr = 0; g_SafeLocalPawn = 0; g_SafeEnemyCount = 0;
-                return;
-            }
-            g_SafeWorld = world;
-
-            // دۆزینەوەی OwningGameInstance -> LocalPlayers (0x0048) -> PlayerController (0x0030)
-            uintptr_t pc = 0;
-            for (uintptr_t giOff = 0x170; giOff <= 0x1B0; giOff += 8) {
-                uintptr_t gi = SafeRead<uintptr_t>(world + giOff);
-                if (!IsValidAddr(gi)) continue;
-                uintptr_t lpArr = SafeRead<uintptr_t>(gi + kOff_GameInst_LocalPlayers);
-                uintptr_t uPlayer = SafeRead<uintptr_t>(lpArr);
-                if (IsValidAddr(uPlayer)) {
-                    uintptr_t candPC = SafeRead<uintptr_t>(uPlayer + kOff_UPlayer_PC);
-                    if (IsValidAddr(candPC)) { pc = candPC; break; }
-                }
-            }
-            // ڕێگای دووەم: NetDriver (0x38) -> ServerConnection (0x78) -> PlayerController (0x30)
-            if (!IsValidAddr(pc)) {
-                uintptr_t netDriver = SafeRead<uintptr_t>(world + 0x38);
-                uintptr_t serverConn = SafeRead<uintptr_t>(netDriver + 0x78);
-                pc = SafeRead<uintptr_t>(serverConn + 0x30);
-            }
-            g_SafePC = pc;
-            if (!IsValidAddr(pc)) return;
-
-            uintptr_t localPawn = SafeRead<uintptr_t>(pc + kOff_PC_AcknowledgedPawn);
-            if (!IsValidAddr(localPawn)) localPawn = SafeRead<uintptr_t>(pc + 0x04B8); // AController::Pawn
-            g_SafeLocalPawn = localPawn;
-
-            uintptr_t camMgr = SafeRead<uintptr_t>(pc + kOff_PC_PlayerCameraManager);
-            g_SafeCamMgr = camMgr;
+            ScanObjectsFast();
 
             MVec3 camLoc{0,0,0};
             MRot camRot{0,0,0};
             float camFov = 90.f;
-            if (!ReadCamera47(camMgr, camLoc, camRot, camFov)) return;
-
-            // خوێندنەوەی ئەکتەرەکانی ناو PersistentLevel (world + 0x30)
-            uintptr_t pLevel = SafeRead<uintptr_t>(world + 0x30);
-            if (!IsValidAddr(pLevel)) return;
-
-            uintptr_t actorData = 0;
-            int32_t actorCount = 0;
-            for (uintptr_t off = 0x90; off <= 0xC0; off += 8) {
-                uintptr_t d = SafeRead<uintptr_t>(pLevel + off);
-                int32_t c = SafeRead<int32_t>(pLevel + off + 8);
-                if (IsValidAddr(d) && c > 0 && c < 4000) {
-                    actorData = d;
-                    actorCount = c;
-                    break;
-                }
+            if (!ReadCamera47(g_SafeCamMgr, camLoc, camRot, camFov)) {
+                g_SafeCamMgr = 0;
+                return;
             }
-            g_SafeRawActors = actorCount;
-            if (!IsValidAddr(actorData) || actorCount <= 0) return;
 
             int32_t myTeam = -1;
-            if (IsValidAddr(localPawn)) {
-                const uintptr_t teamOffsets[] = { 0x670, 0x678, 0x680, 0x938, 0x940, 0x948, 0x950 };
-                for (uintptr_t tOff : teamOffsets) {
-                    int32_t t = SafeRead<int32_t>(localPawn + tOff);
-                    if (t > 0 && t <= 120) { myTeam = t; break; }
-                }
+            if (IsValidAddr(g_SafeLocalPawn)) {
+                MVec3 lpPos; float lpHp, lpMaxHp; bool lpBot;
+                CheckCharacter47(g_SafeLocalPawn, &lpPos, &lpHp, &lpMaxHp, &myTeam, &lpBot);
             }
 
             ImDrawList *draw = ImGui::GetForegroundDrawList();
@@ -421,53 +444,13 @@ jobs:
             int foundPlayers = 0;
             int foundBots = 0;
 
-            static std::vector<uintptr_t> actorListBuf(4000);
-            vm_size_t bytesRead = 0;
-            if (vm_read_overwrite(mach_task_self(), (vm_address_t)actorData, actorCount * sizeof(uintptr_t), (vm_address_t)actorListBuf.data(), &bytesRead) != KERN_SUCCESS) {
-                return;
-            }
+            for (uintptr_t actor : g_CachedPlayers) {
+                if (actor == g_SafeLocalPawn) continue;
 
-            for (int i = 0; i < actorCount; i++) {
-                uintptr_t actor = actorListBuf[i];
-                if (!IsValidAddr(actor) || actor == localPawn) continue;
-
-                // پشکنینی Mesh (0x0510) بۆ دڵنیابوون لەوەی کارەکتەرە
-                uintptr_t mesh = SafeRead<uintptr_t>(actor + kOff_ACharacter_Mesh);
-                if (!IsValidAddr(mesh)) continue;
-
-                MVec3 pos{0, 0, 0};
-                if (!GetActorPosition47(actor, pos)) continue;
-
-                // خوێندنەوەی Health لە وەشانی 4.7.0
-                float health = 100.f, maxHealth = 100.f;
-                if (g_DetectedHpOffset != 0) {
-                    health = SafeRead<float>(actor + g_DetectedHpOffset);
-                    maxHealth = SafeRead<float>(actor + g_DetectedHpOffset + 4);
-                    if (!std::isfinite(maxHealth) || maxHealth < 90.f || maxHealth > 300.f || health <= 0.f || health > maxHealth) continue;
-                } else {
-                    bool hpOk = false;
-                    for (uintptr_t off = 0x900; off <= 0xF00; off += 4) {
-                        float h = SafeRead<float>(actor + off);
-                        float mh = SafeRead<float>(actor + off + 4);
-                        if (std::isfinite(h) && std::isfinite(mh) &&
-                            (mh == 100.f || mh == 120.f || mh == 150.f || mh == 200.f) &&
-                            h > 0.f && h <= mh) {
-                            health = h; maxHealth = mh; g_DetectedHpOffset = off; hpOk = true;
-                            break;
-                        }
-                    }
-                    if (!hpOk) continue;
-                }
-
-                int32_t teamID = -1;
-                const uintptr_t teamOffsets[] = { 0x670, 0x678, 0x680, 0x938, 0x940, 0x948, 0x950 };
-                for (uintptr_t tOff : teamOffsets) {
-                    int32_t t = SafeRead<int32_t>(actor + tOff);
-                    if (t > 0 && t <= 120) { teamID = t; break; }
-                }
+                MVec3 pos; float health = 0.f, maxHealth = 100.f; int32_t teamID = -1; bool isBot = false;
+                if (!CheckCharacter47(actor, &pos, &health, &maxHealth, &teamID, &isBot)) continue;
+                if (health <= 0.f) continue;
                 if (myTeam > 0 && teamID == myTeam) continue;
-
-                bool isBot = SafeRead<bool>(actor + 0x688) || SafeRead<bool>(actor + 0x690) || SafeRead<bool>(actor + 0x960);
                 if (imgui::HideBot && isBot) continue;
 
                 float dx = pos.X - camLoc.X, dy = pos.Y - camLoc.Y, dz = pos.Z - camLoc.Z;
