@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 BlackScreen Fix 2
+name: Build MAMAHALA TW 4.7 Pure Menu & Safe ESP
 
 on:
   push:
@@ -19,23 +19,20 @@ jobs:
         unzip -q project.zip -d src
         cd src/project.zip
 
-        # ١. گۆڕینی تێکستەکان و لینکەکان بەبێ دەستکاریکردنی کۆدی وێنەکانی Menu.mm
+        # ١. گۆڕینی تەنها تێکستە بینراوەکان و لینکەکان بەبێ دەستکاریکردنی وێنەی سۆنیک و شێوەی مێنۆکە
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. ناچالاککردنی هووکە کۆنەکانی 4.6.0 (کە دەبنە هۆی شاشە ڕەش) + دانانی بزوێنەری سەلامەتی ESP
+        # ٢. چاککردنی Engine.mm بەبێ دەستکاریکردنی Metal و RTL_language
         python3 - << 'PYEOF'
         import re, sys
 
         with open("HMOOD/Engine.mm", "r", encoding="utf-8", errors="ignore") as f:
             eng = f.read()
 
-        headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#include <math.h>\n"
+        headers = "#import <mach-o/dyld.h>\n#import <mach/mach.h>\n#import <QuartzCore/QuartzCore.h>\n#include <math.h>\n"
         eng = headers + eng
-
-        # ناچالاککردنی RTL_language کە هووکی کۆنی 4.6.0ـی تێدایە و شاشەکە ڕەش دەکات
-        eng = re.sub(r"void\s*\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?return\s+0\s*;\s*\}", "void *RTL_language() { return 0; }", eng, count=1)
 
         safe_esp_core = """
         template<typename T>
@@ -110,9 +107,9 @@ jobs:
         static int g_SafeEnemyCount = 0;
 
         static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
-            static double initTimer = 0;
-            if (initTimer == 0) initTimer = ImGui::GetTime();
-            if (ImGui::GetTime() - initTimer < 6.0) return;
+            static CFTimeInterval initTimer = 0;
+            if (initTimer == 0) initTimer = CACurrentMediaTime();
+            if (CACurrentMediaTime() - initTimer < 8.0) return;
 
             uintptr_t world = SafeRead<uintptr_t>(getRealOffset(0x10B196400));
             if (!IsValidAddr(world)) {
@@ -172,7 +169,8 @@ jobs:
             if (!IsValidAddr(actorData) || actorCount <= 0 || actorCount > 1500) return;
 
             int32_t myTeam = IsValidAddr(localPawn) ? SafeRead<int32_t>(localPawn + 0x670) : -1;
-            ImDrawList *draw = ImGui::GetBackgroundDrawList();
+            ImDrawList *draw = ImGui::GetForegroundDrawList();
+            if (!draw) return;
             int foundEnemies = 0;
 
             for (int i = 0; i < actorCount; i++) {
@@ -241,7 +239,9 @@ jobs:
         if([BundID containsString:@"ig"]){"""
         eng = eng.replace('if([BundID containsString:@"ig"]){', gn_fix)
 
-        new_draw = """RunSafeTW47ESPOnly(io.DisplaySize.x, io.DisplaySize.y);
+        new_draw = """if (imgui::ESP || MenDeal) {
+            RunSafeTW47ESPOnly(io.DisplaySize.x, io.DisplaySize.y);
+        }
         if (MenDeal) {
             char status[140];
             snprintf(status, sizeof(status), "TW 4.7 ESP | GW:%p | LP:%p | Enemies:%d", (void*)g_SafeWorld, (void*)g_SafeLocalPawn, g_SafeEnemyCount);
