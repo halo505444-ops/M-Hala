@@ -24,14 +24,14 @@ jobs:
         find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
         sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
 
-        # ٢. گۆڕینی ئۆفسێتەکانی ناو Engine.mm بۆ TW 4.7.0 بە شێوەی دروست (بەبێ UWorld** هەڵە)
+        # ٢. گۆڕینی ئۆفسێتەکانی ناو Engine.mm بۆ TW 4.7.0 بەبێ تێکدانی ناوی گۆڕاوەکانی Aimbot
         python3 - << 'PYEOF'
         import re
 
         with open("HMOOD/Engine.mm", "r", encoding="utf-8", errors="ignore") as f:
             eng = f.read()
 
-        # گۆڕینی GUObjectArray و GNames بە هەمان جۆری داتای ئەسڵی ناو فەنکشنەکان
+        # گۆڕینی GUObjectArray و GNames بۆ TW 4.7.0
         eng = eng.replace(
             'if([BundID containsString:@"com.tencent.ig"]){',
             'return getRealOffset(0x10AF7CE68);\n  if([BundID containsString:@"com.tencent.ig"]){'
@@ -41,7 +41,7 @@ jobs:
             'return *(TNameEntryArray**)getRealOffset(0x10AD408F0);\n  if([BundID containsString:@"ig"]){'
         )
 
-        # گۆڕینی ئۆفسێتی GWorld لەناو GetFullWorld بە شێوەی پارێزراو
+        # گۆڕینی ئۆفسێتی GWorld لەناو GetFullWorld
         eng = re.sub(
             r"(GetFullWorld\s*\(\s*\)\s*\{)",
             r"\1\n  return *(decltype(GetFullWorld())*)getRealOffset(0x10B196400);",
@@ -49,9 +49,17 @@ jobs:
             count=1
         )
 
-        # ناچالاککردنی هووکەکانی Aimbot/Bullet تا تەنها ESP بە سەلامەتی کار بکات
-        eng = eng.replace("Settings::Aimbot::Tick", "false")
-        eng = eng.replace("Settings::Aimbot::SilentAimSettings::Enable", "false")
+        # ناچالاککردنی جێبەجێبوونی Aimbot تەنها لەناو مەرجی ifـدا بێ گۆڕینی ناوی گۆڕاوەکان
+        eng = re.sub(
+            r"if\s*\(\s*Settings::Aimbot::Tick\s*\)",
+            "if (false)",
+            eng
+        )
+        eng = re.sub(
+            r"if\s*\(\s*Settings::Aimbot::SilentAimSettings::Enable\s*\)",
+            "if (false)",
+            eng
+        )
 
         with open("HMOOD/Engine.mm", "w", encoding="utf-8") as f:
             f.write(eng)
