@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build MAMAHALA.dylib
+      - name: Build MAMAHALA TW 4.7 ESP dylib
         run: |
           set -e
           rm -rf work_src build_out obj_out
@@ -32,7 +32,7 @@ jobs:
           #include <cstdlib>
           EOF
 
-          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' -e 's/0x104DAB6C4/0x10553879C/g' -e 's/DUCK-IOS/MAMAHALA/g' -e 's/DUCK_MENU/MAMAHALA_MENU/g' -e 's/DUCK/MAMAHALA/g' {} +
+          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' -e 's/0x104DAB6C4/0x10553879C/g' -e 's/DUCK-IOS/MAMAHALA/g' -e 's/DUCK_MENU/MAMAHALA_MENU/g' -e 's/DUCK/MAMAHALA/g' -e '/->TeamID == .*->TeamID/d' {} +
 
           IDX=0
           OBJS=""
