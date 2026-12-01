@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 PROJECT-NOCRASH
+name: MAMAHALA TW 4.7 Build
 
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
           fi
           echo "Found ENGINE directory at: $ENGINE_DIR"
 
-      - name: Patch TW 4.7.0 offsets and bypass TeamID safely
+      - name: Patch MAMAHALA TW 4.7.0 offsets and bypass TeamID safely
         run: |
           set -euo pipefail
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
@@ -51,7 +51,7 @@ import glob
 import os
 import re
 
-engine_dir = os.environ["ENGINE_DIR"] if "ENGINE_DIR" in os.environ else ""
+engine_dir = os.environ.get("ENGINE_DIR", "")
 if not engine_dir:
     matches = glob.glob("work_src/**/ENGINE", recursive=True)
     engine_dir = matches[0] if matches else ""
@@ -59,13 +59,14 @@ if not engine_dir:
 if not engine_dir or not os.path.isdir(engine_dir):
     raise SystemExit("ENGINE directory not found")
 
-# Update known TW 4.7.0 offsets where legacy offsets appear in source files
 replacements = [
     ("0x10A47AF00", "0x10AF7CE68"),
     ("0x104DAB6C4", "0x10553879C"),
+    ("DUCK-IOS", "MAMAHALA"),
+    ("DUCK_MENU", "MAMAHALA_MENU"),
+    ("DUCK", "MAMAHALA"),
 ]
 
-# Remove direct TeamID equality/member checks that fail or crash when TeamID is absent in 4.7.0
 teamid_patterns = [
     re.compile(r"^\s*if\s*\(\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*==\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*\)\s*continue\s*;\s*$"),
     re.compile(r"\b([A-Za-z0-9_.]+)\s*->\s*TeamID\s*==\s*([A-Za-z0-9_.]+)\s*->\s*TeamID\s*\|\|\s*"),
@@ -85,8 +86,8 @@ for root, _, files in os.walk(engine_dir):
             continue
 
         orig = content
-        for old_hex, new_hex in replacements:
-            content = content.replace(old_hex, new_hex)
+        for old_val, new_val in replacements:
+            content = content.replace(old_val, new_val)
 
         lines = content.splitlines(keepends=True)
         new_lines = []
@@ -107,11 +108,11 @@ for root, _, files in os.walk(engine_dir):
 print(f"Total patched source files: {patched_files}")
 PY
 
-      - name: Compile MAMAHALA TW 4.7.0 dylib with clang/llvm
+      - name: Compile MAMAHALA TW 4.7.0 dylib with clang++
         run: |
           set -euo pipefail
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
-          OUT_DYLIB="$(pwd)/build_out/MAMAHALA_TW_470.dylib"
+          OUT_DYLIB="$(pwd)/build_out/MAMAHALA.dylib"
 
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)
           if [ -z "$SDK_PATH" ]; then
@@ -169,7 +170,7 @@ PY
         run: |
           grep -E "error:|fatal error:|undefined symbol" build.log || tail -n 50 build.log
 
-      - name: Upload built dylib artifact
+      - name: Upload built MAMAHALA dylib artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
