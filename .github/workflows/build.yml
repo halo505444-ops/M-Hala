@@ -31,9 +31,7 @@ jobs:
             exit 1
           fi
 
-          echo "Extracting archive: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d work_src
-
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1 || true)
           if [ -z "$ENGINE_DIR" ]; then
             echo "ERROR: ENGINE directory not found inside zip."
@@ -46,67 +44,15 @@ jobs:
           set -euo pipefail
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
 
-          python3 - <<'PY'
-import glob
-import os
-import re
-
-engine_dir = os.environ.get("ENGINE_DIR", "")
-if not engine_dir:
-    matches = glob.glob("work_src/**/ENGINE", recursive=True)
-    engine_dir = matches[0] if matches else ""
-
-if not engine_dir or not os.path.isdir(engine_dir):
-    raise SystemExit("ENGINE directory not found")
-
-replacements = [
-    ("0x10A47AF00", "0x10AF7CE68"),
-    ("0x104DAB6C4", "0x10553879C"),
-    ("DUCK-IOS", "MAMAHALA"),
-    ("DUCK_MENU", "MAMAHALA_MENU"),
-    ("DUCK", "MAMAHALA"),
-]
-
-teamid_patterns = [
-    re.compile(r"^\s*if\s*\(\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*==\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*\)\s*continue\s*;\s*$"),
-    re.compile(r"\b([A-Za-z0-9_.]+)\s*->\s*TeamID\s*==\s*([A-Za-z0-9_.]+)\s*->\s*TeamID\s*\|\|\s*"),
-    re.compile(r"\s*\|\|\s*([A-Za-z0-9_.]+)\s*->\s*TeamID\s*==\s*([A-Za-z0-9_.]+)\s*"),
-]
-
-patched_files = 0
-for root, _, files in os.walk(engine_dir):
-    for name in files:
-        if not name.endswith((".mm", ".m", ".cpp", ".c", ".h", ".hpp")):
-            continue
-        path = os.path.join(root, name)
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read()
-        except OSError:
-            continue
-
-        orig = content
-        for old_val, new_val in replacements:
-            content = content.replace(old_val, new_val)
-
-        lines = content.splitlines(keepends=True)
-        new_lines = []
-        for line in lines:
-            if any(p.search(line) for p in teamid_patterns[:1]):
-                continue
-            for pat in teamid_patterns[1:]:
-                line = pat.sub("", line)
-            new_lines.append(line)
-        content = "".join(new_lines)
-
-        if content != orig:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-            patched_files += 1
-            print(f"Patched: {path}")
-
-print(f"Total patched source files: {patched_files}")
-PY
+          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) | while IFS= read -r file; do
+            sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' \
+                      -e 's/0x104DAB6C4/0x10553879C/g' \
+                      -e 's/DUCK-IOS/MAMAHALA/g' \
+                      -e 's/DUCK_MENU/MAMAHALA_MENU/g' \
+                      -e 's/DUCK/MAMAHALA/g' \
+                      -e '/->TeamID == .*->TeamID/d' \
+                      "$file"
+          done
 
       - name: Compile MAMAHALA TW 4.7.0 dylib with clang++
         run: |
@@ -134,7 +80,6 @@ PY
             exit 1
           fi
 
-          echo "Compiling ${#SOURCES[@]} source files into $OUT_DYLIB ..."
           clang++ \
             -arch arm64 \
             -isysroot "$SDK_PATH" \
