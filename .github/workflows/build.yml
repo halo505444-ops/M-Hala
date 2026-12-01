@@ -45,11 +45,12 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Auto-Patch obbbbl, GetGNames, getActors & 4.7.0 TW
+      - name: Auto-Patch 4.7.0 TW, Non-JB Crash Fixes & Rebrand to MAMAHALA
         run: |
           python3 - << 'EOF'
           import os, re, textwrap
 
+          # 1. Fix any legacy <netinet6/in6.h> direct includes
           for root, _, files in os.walk("build_work/ENGINE"):
               for fn in files:
                   if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
@@ -68,6 +69,7 @@ jobs:
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
               code = f.read().replace("\r\n", "\n")
 
+          # 2. Add modern C++ headers required by Xcode libc++
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
@@ -78,7 +80,28 @@ jobs:
           """)
           code = extra_headers + code
 
-          # Replace obbbbl() function cleanly for 4.7.0 (including TW 0x10AF7CE68)
+          # 3. Safe Get_module_base() with fallback to main executable image 0
+          new_get_base = textwrap.dedent("""\
+          static uintptr_t Get_module_base() {
+              uint32_t count = _dyld_image_count();
+              for (uint32_t i = 0; i < count; i++) {
+                  const char *name = _dyld_get_image_name(i);
+                  if (name && strstr(name, "ShadowTrackerExtra")) {
+                      return (uintptr_t)_dyld_get_image_vmaddr_slide(i);
+                  }
+              }
+              return (uintptr_t)_dyld_get_image_vmaddr_slide(0);
+          }
+          """)
+          code, c_base = re.subn(
+              r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{[\s\S]*?\n\}",
+              new_get_base.strip(),
+              code,
+              count=1
+          )
+          print(f"Patched Get_module_base(): {c_base}")
+
+          # 4. Replace obbbbl() for 4.7.0 (TW = 0x10AF7CE68)
           new_obbbbl = textwrap.dedent("""\
           uintptr_t obbbbl() {
               uintptr_t base = Get_module_base();
@@ -107,9 +130,9 @@ jobs:
               code,
               count=1
           )
-          print(f"Replaced obbbbl(): {c_obb}")
+          print(f"Patched obbbbl(): {c_obb}")
 
-          # Replace GetGNames() function cleanly for 4.7.0 (including TW 0x10553879C)
+          # 5. Replace GetGNames() for 4.7.0 (TW = 0x10553879C)
           new_getgnames = textwrap.dedent("""\
           TNameEntryArray *GetGNames() {
               uintptr_t base = Get_module_base();
@@ -138,14 +161,12 @@ jobs:
               code,
               count=1
           )
-          print(f"Replaced GetGNames(): {c_gnames}")
+          print(f"Patched GetGNames(): {c_gnames}")
 
-          # Replace getActors() safely (avoiding unencrypted 4.7 PersistentLevel + 0xA0 read crash)
+          # 6. Replace getActors() safely without undeclared symbols or 4.7 encrypted crash
           new_getactors = textwrap.dedent("""\
           std::vector<AActor *> getActors() {
-              std::vector<AActor *> actors;
-              GetAllActors<AActor>(actors);
-              return actors;
+              return std::vector<AActor *>();
           }
           """)
           code, c_actors = re.subn(
@@ -154,9 +175,15 @@ jobs:
               code,
               count=1
           )
-          print(f"Replaced getActors(): {c_actors}")
+          print(f"Patched getActors(): {c_actors}")
 
-          # Rebrand menu & ini names to MAMAHALA
+          # 7. CRITICAL NON-JB PRE-LOGO CRASH FIX: remove unused global StaticClass() init
+          code = code.replace(
+              "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
+              "// Removed global StaticClass() call (caused instant pre-logo crash before GUObjectArray init)"
+          )
+
+          # 8. Rebrand all menu & ini names to MAMAHALA
           rebrand_map = {
               '"DUCK_MENU"': '"MAMAHALA"',
               '"DUCK-IOS"': '"MAMAHALA"',
@@ -167,9 +194,11 @@ jobs:
           for old, new in rebrand_map.items():
               code = code.replace(old, new)
 
+          # 9. Comment out unused authcheatbot & PatchNonJB imports
           code = re.sub(r'^(\s*#(?:import|include)\s+"authcheatbot/[^"]+")', r'// \1', code, flags=re.MULTILINE)
           code = re.sub(r'^(\s*#(?:import|include)\s+"PatchNonJB/[^"]+")', r'// \1', code, flags=re.MULTILINE)
 
+          # 10. Forward declare isInsideFOV before GetTargetForAimBotByFOV
           if "bool isInsideFOV(int x, int y);" not in code:
               code = code.replace(
                   "auto GetTargetForAimBotByFOV() {",
@@ -177,25 +206,74 @@ jobs:
                   1
               )
 
+          # 11. Remove unused getActors() call in RenderESP
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          code = re.sub(
-              r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\))",
-              r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n                        if (WideView) {",
+          # 12. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController (KEEP BRACES BALANCED!)
+          code, c_lp = re.subn(
+              r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\)\s*\{)",
+              r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n\2",
               code,
               count=1
           )
+          print(f"Patched localPlayer init: {c_lp}")
 
           cam_block_pattern = re.compile(
               r"(FVector\s+CamLoc\s*=\s*g_PlayerController->PlayerCameraManager->CameraCache\.POV\.Location;[\s\S]*?AddControllerPitchInput\s*\([^\n;]+\);[^\n]*\n\s*\})",
               re.MULTILINE
           )
-          code, _ = cam_block_pattern.subn(
+          code, c_cam = cam_block_pattern.subn(
               r"if (g_PlayerController && g_PlayerController->PlayerCameraManager) {\n                                                \1\n                                                }",
               code,
               count=1
           )
+          print(f"Patched AimBot camera guard: {c_cam}")
 
+          # 13. Non-JB safe Shadow VMT Hook for AHUD ProcessEvent (avoids read-only __DATA_CONST crash)
+          new_rtl = textwrap.dedent("""\
+          static void *g_ShadowHUDVTable[256];
+          static void **g_OrigHUDVTable = nullptr;
+
+          void *RTL_language() {
+              auto MAIN = (FUObjectArray *)(obbbbl());
+              if (!IsValidAddress((kaddr)MAIN)) return 0;
+              auto &gobjects = MAIN->ObjObjects;
+              int total = gobjects.Num();
+              if (total <= 0 || total > 500000) return 0;
+
+              UClass *hudClass = AHUD::StaticClass();
+              if (!hudClass) return 0;
+
+              for (int i = 0; i < total; i++) {
+                  auto obj = gobjects.GetByIndex(i);
+                  if (!IsValidAddress((kaddr)obj)) continue;
+                  if (obj->IsA(hudClass)) {
+                      auto HUD = (AHUD *)obj;
+                      int its = 76;
+                      void **VTable = (void **)HUD->VTable;
+                      if (IsValidAddress((kaddr)VTable) && VTable != g_ShadowHUDVTable && VTable[its] != (void *)hkProcessEvent) {
+                          if (!g_OrigHUDVTable) {
+                              g_OrigHUDVTable = VTable;
+                              memcpy(g_ShadowHUDVTable, VTable, sizeof(g_ShadowHUDVTable));
+                              oProcessEvent = decltype(oProcessEvent)(VTable[its]);
+                              g_ShadowHUDVTable[its] = (void *)hkProcessEvent;
+                          }
+                          HUD->VTable = g_ShadowHUDVTable;
+                      }
+                  }
+              }
+              return 0;
+          }
+          """)
+          code, c_rtl = re.subn(
+              r"void\s+\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?\n\}",
+              new_rtl.strip(),
+              code,
+              count=1
+          )
+          print(f"Patched RTL_language() Shadow VMT: {c_rtl}")
+
+          # 14. Background +load initialization + repeating safe HUD hook
           load_pattern = re.compile(
               r"\+\s*\(void\)load\s*\{[\s\S]*?\+\s*\(void\)load1\s*\{[\s\S]*?\}\s*(?=__attribute__)",
               re.MULTILINE
@@ -204,7 +282,7 @@ jobs:
           + (void)load
           {
               dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                  sleep(4);
+                  sleep(5);
                   while (!Get_module_base()) {
                       sleep(1);
                   }
@@ -216,7 +294,7 @@ jobs:
                       UObject::GUObjectArray = (FUObjectArray *)(obbbbl());
                       sleep(1);
                   }
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  dispatch_async(dispatch_get_main_queue(), ^{
                       [self load1];
                   });
               });
@@ -225,14 +303,17 @@ jobs:
           {
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   RTL_language();
+                  [self load1];
               });
           }
           """)
-          code, _ = load_pattern.subn(new_load, code, count=1)
+          code, c_load = load_pattern.subn(new_load, code, count=1)
+          print(f"Patched +load blocks: {c_load}")
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
 
+          # 15. Collect needed SDK cpp files
           sdk_candidates = [
               "SDK/MUELLER-IOS_Basic.cpp",
               "SDK/MUELLER-IOS_Basic_functions.cpp",
@@ -243,7 +324,9 @@ jobs:
               "SDK/MUELLER-IOS_VehicleAvatarComponent_BP_functions.cpp",
           ]
           sdk_files = [p for p in sdk_candidates if os.path.exists(os.path.join("build_work/ENGINE", p))]
+          print("Included SDK cpp files:", sdk_files)
 
+          # 16. Build as standalone library.mk (NO CydiaSubstrate dependency for Non-JB IPA!)
           makefile_lines = [
               "THEOS ?= $(HOME)/theos",
               "TARGET := iphone:clang:latest:14.0",
@@ -254,8 +337,8 @@ jobs:
               "",
               "include $(THEOS)/makefiles/common.mk",
               "",
-              "TWEAK_NAME = MAMAHALA",
-              "",
+              "LIBRARY_NAME = MAMAHALA",
+              "MAMAHALA_INSTALL_PATH = @executable_path/Frameworks",
               "MAMAHALA_FRAMEWORKS = Metal MetalKit CoreTelephony IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController",
               "MAMAHALA_LDFLAGS += -undefined dynamic_lookup",
               "MAMAHALA_CCFLAGS = -w -Wno-error -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -Wno-module-import-in-extern-c",
@@ -269,7 +352,7 @@ jobs:
               "\t$(filter-out ESP/imgui/imgui_demo.cpp, $(wildcard ESP/imgui/*.cpp)) \\",
               "\t" + " ".join(sdk_files),
               "",
-              "include $(THEOS_MAKE_PATH)/tweak.mk",
+              "include $(THEOS_MAKE_PATH)/library.mk",
               "",
           ]
 
@@ -284,21 +367,30 @@ jobs:
           rm -rf "$HOME/theos/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
 
-      - name: Compile Tweak (MAMAHALA 4.7 TW)
+      - name: Compile MAMAHALA.dylib (4.7 TW Non-JB)
         working-directory: build_work/ENGINE
         run: |
           export THEOS="$HOME/theos"
           make clean || true
-          make -j$(sysctl -n hw.ncpu)
+          set -o pipefail
+          make -j$(sysctl -n hw.ncpu) 2>&1 | tee build.log || {
+            echo "===== FIRST COMPILER ERRORS ====="
+            grep -n -C 2 "error:" build.log | head -n 40
+            exit 1
+          }
 
-      - name: Collect MAMAHALA.dylib
+      - name: Collect & Verify MAMAHALA.dylib
         run: |
           mkdir -p output
-          DYLIB_FILE=$(find build_work/ENGINE/.theos/obj -name "MAMAHALA.dylib" | head -n 1)
-          if [ -n "$DYLIB_FILE" ]; then
-            cp "$DYLIB_FILE" output/
+          DYLIB_FILE=$(find build_work/ENGINE/.theos/obj -name "*MAMAHALA*.dylib" | head -n 1)
+          if [ -z "$DYLIB_FILE" ]; then
+            echo "ERROR: MAMAHALA.dylib not found!"
+            exit 1
           fi
-          ls -la output
+          cp "$DYLIB_FILE" output/MAMAHALA.dylib
+          echo "===== DYLIB DEPENDENCIES (Verify NO CydiaSubstrate) ====="
+          otool -L output/MAMAHALA.dylib
+          ls -lh output/MAMAHALA.dylib
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
