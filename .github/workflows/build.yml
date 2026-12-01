@@ -50,6 +50,60 @@ jobs:
           python3 - << 'PYEOF'
           import os, re, textwrap
 
+          # --- Brace-balanced C/C++ block replacer (skips strings & comments) ---
+          def replace_brace_block(src, start_regex, replacement):
+              m = re.search(start_regex, src)
+              if not m:
+                  return src, 0
+              brace_pos = src.find("{", m.start())
+              if brace_pos == -1:
+                  return src, 0
+              i = brace_pos
+              n = len(src)
+              depth = 0
+              in_str = None
+              in_line_comment = False
+              in_block_comment = False
+              while i < n:
+                  ch = src[i]
+                  nxt = src[i + 1] if i + 1 < n else ""
+                  if in_line_comment:
+                      if ch == "\n":
+                          in_line_comment = False
+                  elif in_block_comment:
+                      if ch == "*" and nxt == "/":
+                          in_block_comment = False
+                          i += 2
+                          continue
+                  elif in_str:
+                      if ch == "\\":
+                          i += 2
+                          continue
+                      if ch == in_str:
+                          in_str = None
+                  else:
+                      if ch == "/" and nxt == "/":
+                          in_line_comment = True
+                          i += 2
+                          continue
+                      if ch == "/" and nxt == "*":
+                          in_block_comment = True
+                          i += 2
+                          continue
+                      if ch in ('"', "'"):
+                          in_str = ch
+                      elif ch == "{":
+                          depth += 1
+                      elif ch == "}":
+                          depth -= 1
+                          if depth == 0:
+                              end_pos = i + 1
+                              if end_pos < n and src[end_pos] == ";":
+                                  end_pos += 1
+                              return src[:m.start()] + replacement + src[end_pos:], 1
+                  i += 1
+              return src, 0
+
           # --- Kurdish (Sorani & Badini) RTL Shaper for ImGui ---
           FORMS = {
               '\u0621': ('\uFE80', None, None, None),
@@ -331,12 +385,12 @@ jobs:
               return (uintptr_t)_dyld_get_image_vmaddr_slide(0);
           }
           """)
-          code, _ = re.subn(
-              r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{[\s\S]*?\n\}",
-              new_get_base.strip(),
+          code, c_base = replace_brace_block(
               code,
-              count=1
+              r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{",
+              new_get_base.strip()
           )
+          print(f"Patched Get_module_base(): {c_base}")
 
           # 6. Completely New Obsidian Glass + Royal Gold & Cyan ImGui Theme
           new_style_block = textwrap.dedent("""\
@@ -487,7 +541,7 @@ jobs:
               1
           )
 
-          # 10. 100% Redesigned MAMAHALA Dashboard Menu (Top Header + Horizontal Pill Tabs + Dual Glass Cards + Footer)
+          # 10. 100% Redesigned MAMAHALA Dashboard Menu (Brace-Safe Replacement!)
           menu_code = f"""if (MenDeal == true)
           {{
               ImGui::SetNextWindowSize(ImVec2(580.0f, 365.0f), ImGuiCond_Always);
@@ -967,7 +1021,7 @@ jobs:
                   ImGui::SetCursorPos(ImVec2(10.0f, 4.0f));
                   ImGui::TextColored(goldCol, "MAMAHALA");
                   ImGui::SameLine();
-                  ImGui::TextColored(ImVec4(0.55f, 0.60f, 0.70f, 1.0f), "• 4.7 TW");
+                  ImGui::TextColored(ImVec4(0.55f, 0.60f, 0.70f, 1.0f), "| 4.7 TW");
 
                   ImGui::SameLine(375.0f);
                   ImGui::TextColored(ESPPlayer ? ImVec4(0.15f, 0.95f, 0.45f, 1.0f) : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), ESPPlayer ? "ESP: ON" : "ESP: OFF");
@@ -980,13 +1034,12 @@ jobs:
               ImGui::End();
           }}
           """
-          code, c_menu = re.subn(
-              r"if\s*\(\s*MenDeal\s*==\s*true\s*\)\s*\{[\s\S]*?(?=\n\s*ImGui::Render\s*\(\s*\)\s*;)",
-              menu_code.strip(),
+          code, c_menu = replace_brace_block(
               code,
-              count=1
+              r"if\s*\(\s*MenDeal\s*==\s*true\s*\)\s*\{",
+              menu_code.strip()
           )
-          print(f"Patched 100% new MAMAHALA UI: {c_menu}")
+          print(f"Patched 100% new MAMAHALA UI (brace-safe): {c_menu}")
 
           # 11. Replace obbbbl() for 4.7.0 (TW = 0x10AF7CE68)
           new_obbbbl = textwrap.dedent("""\
@@ -1011,11 +1064,10 @@ jobs:
               return base + 0x10AF7CE68;
           }
           """)
-          code, c_obb = re.subn(
-              r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{[\s\S]*?\n\};?",
-              new_obbbbl.strip(),
+          code, c_obb = replace_brace_block(
               code,
-              count=1
+              r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{",
+              new_obbbbl.strip()
           )
           print(f"Patched obbbbl(): {c_obb}")
 
@@ -1042,11 +1094,10 @@ jobs:
               return fn ? fn() : nullptr;
           }
           """)
-          code, c_gnames = re.subn(
-              r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{[\s\S]*?\n\}",
-              new_getgnames.strip(),
+          code, c_gnames = replace_brace_block(
               code,
-              count=1
+              r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{",
+              new_getgnames.strip()
           )
           print(f"Patched GetGNames(): {c_gnames}")
 
@@ -1056,11 +1107,10 @@ jobs:
               return std::vector<AActor *>();
           }
           """)
-          code, c_actors = re.subn(
-              r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{[\s\S]*?\n\}",
-              new_getactors.strip(),
+          code, c_actors = replace_brace_block(
               code,
-              count=1
+              r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{",
+              new_getactors.strip()
           )
           print(f"Patched getActors(): {c_actors}")
 
@@ -1085,7 +1135,7 @@ jobs:
               )
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          # 17. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController
+          # 17. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController (brace-safe)
           code, c_lp = re.subn(
               r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\)\s*\{)",
               r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n\2",
@@ -1094,16 +1144,31 @@ jobs:
           )
           print(f"Patched localPlayer init: {c_lp}")
 
-          cam_block_pattern = re.compile(
-              r"(FVector\s+CamLoc\s*=\s*g_PlayerController->PlayerCameraManager->CameraCache\.POV\.Location;[\s\S]*?AddControllerPitchInput\s*\([^\n;]+\);[^\n]*\n\s*\})",
-              re.MULTILINE
-          )
-          code, c_cam = cam_block_pattern.subn(
-              r"if (g_PlayerController && g_PlayerController->PlayerCameraManager) {\n                                                \1\n                                                }",
-              code,
-              count=1
-          )
-          print(f"Patched AimBot camera guard: {c_cam}")
+          def wrap_cam_block(src):
+              m = re.search(r"([ \t]*)(FVector\s+CamLoc\s*=\s*g_PlayerController->PlayerCameraManager->CameraCache\.POV\.Location;)", src)
+              if not m:
+                  return src, 0
+              m_end = re.search(r"AddControllerPitchInput\s*\([^\n;]+\);[^\n]*", src[m.start():])
+              if not m_end:
+                  return src, 0
+              block_end = m.start() + m_end.end()
+              chunk = src[m.start():block_end]
+              opens = chunk.count("{") - chunk.count("}")
+              pos = block_end
+              while opens > 0 and pos < len(src):
+                  if src[pos] == "{":
+                      opens += 1
+                  elif src[pos] == "}":
+                      opens -= 1
+                  pos += 1
+              if opens != 0:
+                  return src, 0
+              indent = m.group(1)
+              wrapped = f"{indent}if (g_PlayerController && g_PlayerController->PlayerCameraManager) {{\n{src[m.start():pos]}\n{indent}}}"
+              return src[:m.start()] + wrapped + src[pos:], 1
+
+          code, c_cam = wrap_cam_block(code)
+          print(f"Patched AimBot camera guard (brace-safe): {c_cam}")
 
           # 18. Non-JB safe Shadow VMT Hook for AHUD ProcessEvent
           new_rtl = textwrap.dedent("""\
@@ -1141,11 +1206,10 @@ jobs:
               return 0;
           }
           """)
-          code, c_rtl = re.subn(
-              r"void\s+\*\s*RTL_language\s*\(\s*\)\s*\{[\s\S]*?\n\}",
-              new_rtl.strip(),
+          code, c_rtl = replace_brace_block(
               code,
-              count=1
+              r"void\s+\*\s*RTL_language\s*\(\s*\)\s*\{",
+              new_rtl.strip()
           )
           print(f"Patched RTL_language(): {c_rtl}")
 
@@ -1185,6 +1249,8 @@ jobs:
           """)
           code, c_load = load_pattern.subn(new_load, code, count=1)
           print(f"Patched +load blocks: {c_load}")
+
+          print(f"Sanity check - renderEncoder occurrences: {code.count('renderEncoder')}")
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
