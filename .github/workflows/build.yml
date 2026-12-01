@@ -16,8 +16,8 @@ jobs:
       - name: Extract PROJECT-NOCRASH.zip cleanly
         run: |
           set -euo pipefail
-          rm -rf work_src build_out
-          mkdir -p work_src build_out
+          rm -rf work_src build_out obj_out
+          mkdir -p work_src build_out obj_out
 
           ZIP_FILE=""
           if [ -f "PROJECT-NOCRASH.zip" ]; then
@@ -58,6 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
+          WORK_ROOT="$(cd "$(dirname "$ENGINE_DIR")" && pwd)"
           OUT_DYLIB="$(pwd)/build_out/MAMAHALA.dylib"
 
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)
@@ -66,37 +67,85 @@ jobs:
             exit 1
           fi
 
-          SOURCES=()
+          INCLUDE_FLAGS=(
+            -I"$WORK_ROOT"
+            -I"$ENGINE_DIR"
+            -I"$ENGINE_DIR/ESP"
+            -I"$ENGINE_DIR/ESP/imgui"
+            -I"$ENGINE_DIR/PatchNonJB"
+            -I"$ENGINE_DIR/authcheatbot"
+            -I"$ENGINE_DIR/SDK"
+          )
+
+          OBJ_FILES=()
+          IDX=0
+
           for dir in "$ENGINE_DIR" "$ENGINE_DIR/ESP" "$ENGINE_DIR/ESP/imgui" "$ENGINE_DIR/PatchNonJB" "$ENGINE_DIR/authcheatbot" "$ENGINE_DIR/SDK"; do
-            if [ -d "$dir" ]; then
-              while IFS= read -r -d '' f; do
-                SOURCES+=("$f")
-              done < <(find "$dir" -maxdepth 1 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" \) -print0)
-            fi
+            [ -d "$dir" ] || continue
+
+            while IFS= read -r -d '' f; do
+              IDX=$((IDX + 1))
+              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
+              clang++ \
+                -arch arm64 \
+                -isysroot "$SDK_PATH" \
+                -miphoneos-version-min=14.0 \
+                -fobjc-arc \
+                -w \
+                -std=gnu++17 \
+                -fno-rtti \
+                -fno-exceptions \
+                -DNDEBUG \
+                "${INCLUDE_FLAGS[@]}" \
+                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
+              OBJ_FILES+=("$OBJ_PATH")
+            done < <(find "$dir" -maxdepth 1 -type f -name "*.mm" -print0)
+
+            while IFS= read -r -d '' f; do
+              IDX=$((IDX + 1))
+              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
+              clang \
+                -arch arm64 \
+                -isysroot "$SDK_PATH" \
+                -miphoneos-version-min=14.0 \
+                -fobjc-arc \
+                -w \
+                -DNDEBUG \
+                "${INCLUDE_FLAGS[@]}" \
+                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
+              OBJ_FILES+=("$OBJ_PATH")
+            done < <(find "$dir" -maxdepth 1 -type f -name "*.m" -print0)
+
+            while IFS= read -r -d '' f; do
+              IDX=$((IDX + 1))
+              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
+              clang++ \
+                -arch arm64 \
+                -isysroot "$SDK_PATH" \
+                -miphoneos-version-min=14.0 \
+                -w \
+                -std=gnu++17 \
+                -fno-rtti \
+                -fno-exceptions \
+                -DNDEBUG \
+                "${INCLUDE_FLAGS[@]}" \
+                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
+              OBJ_FILES+=("$OBJ_PATH")
+            done < <(find "$dir" -maxdepth 1 -type f \( -name "*.cpp" -o -name "*.c" \) -print0)
           done
 
-          if [ "${#SOURCES[@]}" -eq 0 ]; then
-            echo "ERROR: No compilable source files found in $ENGINE_DIR"
+          if [ "${#OBJ_FILES[@]}" -eq 0 ]; then
+            echo "ERROR: No object files were compiled."
             exit 1
           fi
 
+          echo "Linking ${#OBJ_FILES[@]} object files into $OUT_DYLIB ..."
           clang++ \
             -arch arm64 \
             -isysroot "$SDK_PATH" \
             -miphoneos-version-min=14.0 \
             -dynamiclib \
-            -w \
-            -std=gnu++17 \
-            -fno-rtti \
-            -fno-exceptions \
-            -DNDEBUG \
-            -I"$ENGINE_DIR" \
-            -I"$ENGINE_DIR/ESP" \
-            -I"$ENGINE_DIR/ESP/imgui" \
-            -I"$ENGINE_DIR/PatchNonJB" \
-            -I"$ENGINE_DIR/authcheatbot" \
-            -I"$ENGINE_DIR/SDK" \
-            "${SOURCES[@]}" \
+            "${OBJ_FILES[@]}" \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
@@ -106,7 +155,7 @@ jobs:
             -framework Security \
             -framework CoreTelephony \
             -framework AVFoundation \
-            -o "$OUT_DYLIB" 2>&1 | tee build.log
+            -o "$OUT_DYLIB" 2>&1 | tee -a build.log
 
           ls -lh "$OUT_DYLIB"
 
