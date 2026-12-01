@@ -218,9 +218,9 @@ jobs:
 
       - name: Compile Tweak (MAMAHALA 4.7 TW)
         working-directory: build_work/ENGINE
-        env:
-          THEOS: ${{ runner.home }}/theos
         run: |
+          export THEOS="$HOME/theos"
+          echo "Using THEOS at: $THEOS"
           make clean || true
           make package -j$(sysctl -n hw.ncpu)
 
@@ -228,7 +228,10 @@ jobs:
         run: |
           mkdir -p output
           find build_work/ENGINE/packages -name "*.deb" -exec cp {} output/ \;
-          find build_work/ENGINE/.theos/obj -name "MAMAHALA.dylib" -exec cp {} output/ \;
+          DYLIB_FILE=$(find build_work/ENGINE/.theos/obj -name "MAMAHALA.dylib" | head -n 1)
+          if [ -n "$DYLIB_FILE" ]; then
+            cp "$DYLIB_FILE" output/
+          fi
           ls -la output
 
       - name: Upload Artifacts
