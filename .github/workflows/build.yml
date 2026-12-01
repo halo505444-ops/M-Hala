@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 Clean Stable Dylib
+name: Build MAMAHALA TW 4.7 PROJECT-NOCRASH
 
 on:
   push:
@@ -10,755 +10,168 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Extract & Patch Project Cleanly
-      run: |
-        mkdir -p src
-        ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-        if [ -z "$ZIP_FILE" ]; then
-          echo "No .zip archive found in repository root"
-          exit 1
-        fi
-        unzip -q "$ZIP_FILE" -d src
-
-        PROJ_FILE=$(find src -name "HMOOD_FUCK_MAX.xcodeproj" | head -n 1)
-        if [ -z "$PROJ_FILE" ]; then
-          echo "HMOOD_FUCK_MAX.xcodeproj not found"
-          exit 1
-        fi
-        PROJ_DIR=$(dirname "$PROJ_FILE")
-        cd "$PROJ_DIR"
-
-        # ١. گۆڕینی ناوەکان و لینکەکان بەبێ دەستکاریکردنی ناوی کلاسەکان
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD_FUCK_MAX"/"MAMAHALA"/g' {} +
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD VIP"/"MAMAHALA VIP"/g' {} +
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/"HMOOD"/"MAMAHALA"/g' {} +
-        sed -i '' 's|https://t.me/hmoodhack|https://t.me/Mama_Hala0|g' HMOOD/Menu.mm
-
-        # ٢. گۆڕینی بانەری سەرەوەی مێنۆکە بۆ MAMAHALA بە لاری + پاراستنی سۆنیک + لابردنی ptrace
-        python3 - << 'MENUEOF'
-        import re
-        menu_path = "HMOOD/Menu.mm"
-        with open(menu_path, "r", encoding="utf-8", errors="ignore") as f:
-            menu = f.read()
-
-        old_brand_block = r"Reference&\s+brand\s*=\s*artwork\(1\);[\s\S]*?c\.text\(540\.f\s*-\s*textWidth\s*\*\s*\.5f,\s*60,\s*\"[^\"]+\",\s*titleSize,\s*White\);\s*\}"
-        new_brand_block = """{
-            ImFont* font = cyberMenuFont ? cyberMenuFont : ImGui::GetFont();
-            const float titleSize = 48.f * c.scale;
-            const char* brandTxt = "MAMAHALA";
-            const float textWidth = font->CalcTextSizeA(titleSize, FLT_MAX, 0.f, brandTxt).x;
-            const ImVec2 centerPos = c.p(525.f, 54.f);
-            const float startX = centerPos.x - textWidth * 0.5f;
-            const float startY = centerPos.y;
-            const float skew = 0.25f;
-
-            auto DrawItalicBrand = [&](float ox, float oy, ImU32 col) {
-                int vStart = c.dl->VtxBuffer.Size;
-                c.dl->AddText(font, titleSize, ImVec2(startX + ox * c.scale, startY + oy * c.scale), col, brandTxt);
-                for (int i = vStart; i < c.dl->VtxBuffer.Size; ++i) {
-                    float dy = c.dl->VtxBuffer[i].pos.y - (startY + oy * c.scale);
-                    c.dl->VtxBuffer[i].pos.x += (titleSize * 0.5f - dy) * skew;
-                }
-            };
-
-            DrawItalicBrand(3.5f, 3.5f, IM_COL32(10, 0, 0, 240));
-            DrawItalicBrand(1.8f, 1.8f, IM_COL32(220, 15, 45, 255));
-            DrawItalicBrand(0.0f, 0.0f, IM_COL32(255, 255, 255, 255));
-        }"""
-
-        menu = re.sub(old_brand_block, new_brand_block, menu, count=1)
-        menu = menu.replace("pg_deny_debugger();", "// pg_deny_debugger();")
-
-        with open(menu_path, "w", encoding="utf-8") as f:
-            f.write(menu)
-        MENUEOF
-
-        # ٣. نووسینی Engine.mmـی جێگیر و بێ لاگ بە ئۆفسێتەکانی TW 4.7.0
-        cat << 'EOF' > HMOOD/Engine.mm
-        // MAMAHALA - TW 4.7.0 Clean & Stable ESP
-
-        #import "Engine.h"
-        #include "menu.h"
-        #include "esp.h"
-        #import "mahoa.h"
-        #include "sys/mman.h"
-        #include "Tools.h"
-        #include <stdio.h>
-        #include <stdint.h>
-        #import <sys/utsname.h>
-        #include <string>
-        #include <vector>
-        #include <mutex>
-        #include <atomic>
-        #include <locale>
-        #include <codecvt>
-        #include <sys/sysctl.h>
-        #include <signal.h>
-        #include <unistd.h>
-        #include <math.h>
-        #include <cmath>
-        #include <limits>
-        #include <chrono>
-        #include <tuple>
-        #include <map>
-        #include <dlfcn.h>
-        #include <stdlib.h>
-        #include <filesystem>
-        #import <mach-o/dyld.h>
-        #import <mach/mach.h>
-        #import <QuartzCore/QuartzCore.h>
-        #import "HideFunsion.h"
-
-        #include "Vector3.hpp"
-        #include "Vector2.hpp"
-        #import <Foundation/Foundation.h>
-        #import "UE4.h"
-        #import "PubgLoad.h"
-        #include "imgui.h"
-        #import "HeeeNoScreenShotView.h"
-        #import "ini_rw.h"
-
-        #define ImClamp(X, MIN, MAX) ((X) < (MIN) ? (MIN) : ((X) > (MAX) ? (MAX) : (X)))
-        #define kWidth  [UIScreen mainScreen].bounds.size.width
-        #define kHeight [UIScreen mainScreen].bounds.size.height
-
-        #define HMOOD_METALBIEW_IMPLEMENTATION
-        #include "ESP/Engine_2.h"
-        #undef HMOOD_METALBIEW_IMPLEMENTATION
-
-        typedef uintptr_t kaddr;
-        using namespace std;
-        using namespace SDK;
-
-        ASTExtraPlayerCharacter *g_LocalPlayer = nullptr;
-        ASTExtraPlayerController *g_PlayerController = nullptr;
-
-        // ئۆفسێتەکانی TW 4.7.0 و پێکهاتەی کڵاسەکان
-        static constexpr kaddr kTW47_GUObjectArray         = 0x10AF7CE68;
-        static constexpr kaddr kOff_AActor_RootComponent   = 0x0208;
-        static constexpr kaddr kOff_SceneComp_RelLocation  = 0x01E4;
-        static constexpr kaddr kOff_ACharacter_Mesh        = 0x0510;
-        static constexpr kaddr kOff_PC_AcknowledgedPawn    = 0x0528;
-        static constexpr kaddr kOff_PC_PlayerCameraManager = 0x0548;
-
-        struct MVec3 { float X, Y, Z; };
-        struct MRot  { float Pitch, Yaw, Roll; };
-
-        struct FUObjectItemRaw {
-            uintptr_t Object;
-            int32_t Flags;
-            int32_t ClusterRootIndex;
-            int32_t SerialNumber;
-        };
-
-        template<typename T>
-        static inline T SafeRead(uintptr_t addr) {
-            T val{};
-            if (addr < 0x100000000 || addr > 0x4000000000) return val;
-            vm_size_t outSize = 0;
-            kern_return_t kr = vm_read_overwrite(mach_task_self(), (vm_address_t)addr, sizeof(T), (vm_address_t)&val, &outSize);
-            if (kr != KERN_SUCCESS || outSize != sizeof(T)) return T{};
-            return val;
-        }
-
-        static inline bool IsValidAddr(uintptr_t addr) {
-            return addr >= 0x100000000 && addr <= 0x4000000000 && (addr & 0x7) == 0;
-        }
-
-        kaddr getRealOffset(kaddr offset) {
-            static kaddr gameSlide = 0;
-            if (gameSlide == 0) {
-                uint32_t count = _dyld_image_count();
-                for (uint32_t i = 0; i < count; i++) {
-                    const char *name = _dyld_get_image_name(i);
-                    if (name && strstr(name, ".app/") && !strstr(name, ".dylib") && !strstr(name, ".framework")) {
-                        gameSlide = (kaddr)_dyld_get_image_vmaddr_slide(i);
-                        break;
-                    }
-                }
-            }
-            return gameSlide + offset;
-        }
-
-        static std::mutex g_EspMutex;
-        static std::atomic<bool> g_BgScanning{false};
-        static std::atomic<double> g_LastScanTime{0.0};
-
-        static uintptr_t g_CamMgr = 0;
-        static uintptr_t g_LocalPawn = 0;
-        static uintptr_t g_PlayerCls = 0;
-        static uintptr_t g_BotCls = 0;
-        static uintptr_t g_HpOff = 0;
-        static uintptr_t g_PovOff = 0;
-        static int g_EnemyTotal = 0;
-        static std::vector<uintptr_t> g_ActorsCache;
-
-        static inline bool IsValidPos(const MVec3& p) {
-            return std::isfinite(p.X) && std::isfinite(p.Y) && std::isfinite(p.Z) &&
-                   fabsf(p.X) > 5.f && fabsf(p.Y) > 5.f &&
-                   fabsf(p.X) < 1000000.f && fabsf(p.Y) < 1000000.f && fabsf(p.Z) < 200000.f;
-        }
-
-        static inline bool GetActorPos(uintptr_t actor, MVec3 &outPos) {
-            uintptr_t root = SafeRead<uintptr_t>(actor + kOff_AActor_RootComponent);
-            if (!IsValidAddr(root)) return false;
-
-            MVec3 wPos = SafeRead<MVec3>(root + 0x220);
-            if (IsValidPos(wPos)) { outPos = wPos; return true; }
-
-            MVec3 rel = SafeRead<MVec3>(root + kOff_SceneComp_RelLocation);
-            if (IsValidPos(rel)) { outPos = rel; return true; }
-
-            return false;
-        }
-
-        static bool ReadPOV(uintptr_t camMgr, MVec3 &outLoc, MRot &outRot, float &outFov, uintptr_t &povOff) {
-            if (!IsValidAddr(camMgr)) return false;
-
-            if (povOff != 0) {
-                float fov = SafeRead<float>(camMgr + povOff + 0x18);
-                MVec3 loc = SafeRead<MVec3>(camMgr + povOff);
-                MRot  rot = SafeRead<MRot>(camMgr + povOff + 0x0C);
-                if (IsValidPos(loc) && std::isfinite(fov) && fov >= 25.f && fov <= 135.f &&
-                    std::isfinite(rot.Pitch) && fabsf(rot.Pitch) <= 95.f &&
-                    std::isfinite(rot.Yaw) && fabsf(rot.Yaw) <= 365.f && fabsf(rot.Roll) < 60.f) {
-                    outLoc = loc; outRot = rot; outFov = fov;
-                    return true;
-                }
-                povOff = 0;
-            }
-
-            const uintptr_t offsets[] = {
-                0x1020, 0x1010, 0x1030, 0x1A10, 0x1A20, 0x19F0, 0x1A30, 0x4C0, 0x4D0, 0x4E0
-            };
-            for (uintptr_t off : offsets) {
-                float fov = SafeRead<float>(camMgr + off + 0x18);
-                if (std::isfinite(fov) && fov >= 25.f && fov <= 135.f) {
-                    MVec3 loc = SafeRead<MVec3>(camMgr + off);
-                    MRot  rot = SafeRead<MRot>(camMgr + off + 0x0C);
-                    if (IsValidPos(loc) &&
-                        std::isfinite(rot.Pitch) && fabsf(rot.Pitch) <= 95.f &&
-                        std::isfinite(rot.Yaw) && fabsf(rot.Yaw) <= 365.f && fabsf(rot.Roll) < 60.f) {
-                        povOff = off;
-                        outLoc = loc; outRot = rot; outFov = fov;
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        static bool ReadPlayer(uintptr_t obj, MVec3 *outPos, float *outHp, float *outMaxHp, int32_t *outTeam, bool *outBot, uintptr_t &hpOff) {
-            if (!IsValidAddr(obj)) return false;
-            uintptr_t mesh = SafeRead<uintptr_t>(obj + kOff_ACharacter_Mesh);
-            if (!IsValidAddr(mesh)) return false;
-
-            MVec3 pos{0, 0, 0};
-            if (!GetActorPos(obj, pos)) return false;
-
-            float hp = 100.f, maxHp = 100.f;
-            if (hpOff != 0) {
-                float h = SafeRead<float>(obj + hpOff);
-                float mh = SafeRead<float>(obj + hpOff + 4);
-                if (std::isfinite(h) && std::isfinite(mh) && mh >= 90.f && mh <= 300.f && h >= 0.f && h <= mh) {
-                    hp = h; maxHp = mh;
-                } else {
-                    return false;
-                }
-            } else {
-                bool found = false;
-                for (uintptr_t off = 0x8F8; off <= 0x1200; off += 8) {
-                    float h = SafeRead<float>(obj + off);
-                    float mh = SafeRead<float>(obj + off + 4);
-                    if (std::isfinite(h) && std::isfinite(mh) &&
-                        (mh == 100.f || mh == 120.f || mh == 150.f || mh == 200.f) &&
-                        h > 0.f && h <= mh) {
-                        hp = h; maxHp = mh; hpOff = off; found = true;
-                        break;
-                    }
-                }
-                if (!found) return false;
-            }
-
-            int32_t team = SafeRead<int32_t>(obj + 0x670);
-            if (team <= 0 || team > 120) team = SafeRead<int32_t>(obj + 0x678);
-            bool isBot = SafeRead<bool>(obj + 0x688) || SafeRead<bool>(obj + 0x690);
-
-            if (outPos) *outPos = pos;
-            if (outHp) *outHp = hp;
-            if (outMaxHp) *outMaxHp = maxHp;
-            if (outTeam) *outTeam = team;
-            if (outBot) *outBot = isBot;
-            return true;
-        }
-
-        static void ScanBackground() {
-            double now = CACurrentMediaTime();
-            if (now - g_LastScanTime.load() < 2.0) return;
-            if (g_BgScanning.exchange(true)) return;
-            g_LastScanTime.store(now);
-
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-                uintptr_t guObjBase = getRealOffset(kTW47_GUObjectArray);
-                if (IsValidAddr(guObjBase)) {
-                    uintptr_t objectsPtr = 0;
-                    int32_t numElements = 0;
-                    for (uintptr_t off = 0x10; off <= 0x28; off += 8) {
-                        uintptr_t ptr = SafeRead<uintptr_t>(guObjBase + off);
-                        int32_t cnt = SafeRead<int32_t>(guObjBase + off + 0xC);
-                        if (cnt <= 0 || cnt > 700000) cnt = SafeRead<int32_t>(guObjBase + off + 0x10);
-                        if (IsValidAddr(ptr) && cnt > 500 && cnt < 700000) {
-                            objectsPtr = ptr;
-                            numElements = cnt;
-                            break;
-                        }
-                    }
-
-                    if (IsValidAddr(objectsPtr) && numElements > 0) {
-                        uintptr_t firstChunk = SafeRead<uintptr_t>(objectsPtr);
-                        bool isChunked = IsValidAddr(firstChunk);
-
-                        uintptr_t pCls = 0, bCls = 0, hOff = 0, povOff = 0;
-                        {
-                            std::lock_guard<std::mutex> lk(g_EspMutex);
-                            pCls = g_PlayerCls; bCls = g_BotCls; hOff = g_HpOff; povOff = g_PovOff;
-                        }
-
-                        std::vector<uintptr_t> foundActors;
-                        foundActors.reserve(96);
-                        uintptr_t foundCam = 0, foundPawn = 0;
-
-                        const int32_t maxScan = (numElements < 131072) ? numElements : 131072;
-                        std::vector<FUObjectItemRaw> chunkBuf(65536);
-
-                        int32_t chunks = (maxScan + 65535) / 65536;
-                        for (int32_t cIdx = 0; cIdx < chunks; cIdx++) {
-                            int32_t startIdx = cIdx * 65536;
-                            int32_t cnt = (maxScan - startIdx > 65536) ? 65536 : (maxScan - startIdx);
-                            uintptr_t cAddr = isChunked ? SafeRead<uintptr_t>(objectsPtr + cIdx * 8)
-                                                        : (objectsPtr + startIdx * sizeof(FUObjectItemRaw));
-                            if (!IsValidAddr(cAddr)) break;
-
-                            vm_size_t outSize = 0;
-                            if (vm_read_overwrite(mach_task_self(), (vm_address_t)cAddr, cnt * sizeof(FUObjectItemRaw), (vm_address_t)chunkBuf.data(), &outSize) != KERN_SUCCESS) {
-                                break;
-                            }
-
-                            for (int32_t i = 0; i < cnt; i++) {
-                                uintptr_t obj = chunkBuf[i].Object;
-                                if (!IsValidAddr(obj)) continue;
-
-                                uintptr_t cls = SafeRead<uintptr_t>(obj + 0x10);
-                                if (pCls != 0 && (cls == pCls || cls == bCls)) {
-                                    foundActors.push_back(obj);
-                                    continue;
-                                }
-
-                                bool isBot = false;
-                                if (ReadPlayer(obj, nullptr, nullptr, nullptr, nullptr, &isBot, hOff)) {
-                                    foundActors.push_back(obj);
-                                    if (IsValidAddr(cls)) {
-                                        if (isBot && bCls == 0) bCls = cls;
-                                        else if (!isBot && pCls == 0) pCls = cls;
-                                    }
-                                    continue;
-                                }
-
-                                if (foundCam == 0) {
-                                    uintptr_t cam = SafeRead<uintptr_t>(obj + kOff_PC_PlayerCameraManager);
-                                    if (IsValidAddr(cam)) {
-                                        MVec3 tLoc; MRot tRot; float tFov;
-                                        if (ReadPOV(cam, tLoc, tRot, tFov, povOff)) {
-                                            foundCam = cam;
-                                            uintptr_t ack = SafeRead<uintptr_t>(obj + kOff_PC_AcknowledgedPawn);
-                                            if (!IsValidAddr(ack)) ack = SafeRead<uintptr_t>(obj + 0x04B8);
-                                            if (IsValidAddr(ack)) foundPawn = ack;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        std::lock_guard<std::mutex> lk(g_EspMutex);
-                        if (!foundActors.empty()) g_ActorsCache = std::move(foundActors);
-                        if (foundCam != 0) g_CamMgr = foundCam;
-                        if (foundPawn != 0) g_LocalPawn = foundPawn;
-                        if (pCls != 0) g_PlayerCls = pCls;
-                        if (bCls != 0) g_BotCls = bCls;
-                        if (hOff != 0) g_HpOff = hOff;
-                        if (povOff != 0) g_PovOff = povOff;
-                    }
-                }
-                g_BgScanning.store(false);
-            });
-        }
-
-        static bool SafeW2S(MVec3 WorldLocation, MVec3 CamLoc, MRot CamRot, float FOV, float W, float H, ImVec2 &Out) {
-            const float PI_VAL = 3.14159265f;
-            float radPitch = CamRot.Pitch * PI_VAL / 180.0f;
-            float radYaw   = CamRot.Yaw   * PI_VAL / 180.0f;
-            float radRoll  = CamRot.Roll  * PI_VAL / 180.0f;
-
-            float SP = sinf(radPitch), CP = cosf(radPitch);
-            float SY = sinf(radYaw),   CY = cosf(radYaw);
-            float SR = sinf(radRoll),  CR = cosf(radRoll);
-
-            MVec3 vAxisX = { CP * CY, CP * SY, SP };
-            MVec3 vAxisY = { SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP };
-            MVec3 vAxisZ = { -(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP };
-
-            MVec3 vDelta = { WorldLocation.X - CamLoc.X, WorldLocation.Y - CamLoc.Y, WorldLocation.Z - CamLoc.Z };
-            MVec3 vTransformed = {
-                vDelta.X * vAxisY.X + vDelta.Y * vAxisY.Y + vDelta.Z * vAxisY.Z,
-                vDelta.X * vAxisZ.X + vDelta.Y * vAxisZ.Y + vDelta.Z * vAxisZ.Z,
-                vDelta.X * vAxisX.X + vDelta.Y * vAxisX.Y + vDelta.Z * vAxisX.Z
-            };
-
-            if (vTransformed.Z < 1.0f) return false;
-            float ScreenCenterX = W * 0.5f;
-            float ScreenCenterY = H * 0.5f;
-            float fovTan = tanf(FOV * PI_VAL / 360.0f);
-            if (fovTan <= 0.001f) fovTan = 1.0f;
-
-            Out.x = ScreenCenterX + vTransformed.X * (ScreenCenterX / fovTan) / vTransformed.Z;
-            Out.y = ScreenCenterY - vTransformed.Y * (ScreenCenterX / fovTan) / vTransformed.Z;
-            return (Out.x >= -150.f && Out.x <= W + 150.f && Out.y >= -150.f && Out.y <= H + 150.f);
-        }
-
-        static void RunSafeTW47ESPOnly(float ScreenW, float ScreenH) {
-            if (!imgui::ESP) return;
-
-            ScanBackground();
-
-            std::vector<uintptr_t> actorsCopy;
-            uintptr_t camMgr = 0, localPawn = 0, hpOff = 0, povOff = 0;
-            {
-                std::lock_guard<std::mutex> lk(g_EspMutex);
-                actorsCopy = g_ActorsCache;
-                camMgr = g_CamMgr;
-                localPawn = g_LocalPawn;
-                hpOff = g_HpOff;
-                povOff = g_PovOff;
-            }
-
-            if (actorsCopy.empty() || !IsValidAddr(camMgr)) return;
-
-            MVec3 camLoc{0,0,0};
-            MRot camRot{0,0,0};
-            float camFov = 90.f;
-            if (!ReadPOV(camMgr, camLoc, camRot, camFov, povOff)) return;
-
-            int32_t myTeam = -1;
-            if (IsValidAddr(localPawn)) {
-                MVec3 lpPos; float lpHp, lpMaxHp; bool lpBot;
-                ReadPlayer(localPawn, &lpPos, &lpHp, &lpMaxHp, &myTeam, &lpBot, hpOff);
-            }
-
-            ImDrawList *draw = ImGui::GetForegroundDrawList();
-            if (!draw) return;
-            ImFont* font = cyberMenuFont ? cyberMenuFont : mainFont;
-            const float uiScale = ImClamp(ScreenH / 592.f, 0.55f, 1.4f);
-
-            int foundPlayers = 0;
-            int foundBots = 0;
-
-            for (uintptr_t actor : actorsCopy) {
-                if (actor == localPawn) continue;
-
-                MVec3 pos; float health = 0.f, maxHealth = 100.f; int32_t teamID = -1; bool isBot = false;
-                if (!ReadPlayer(actor, &pos, &health, &maxHealth, &teamID, &isBot, hpOff)) continue;
-                if (health <= 0.f) continue;
-                if (myTeam > 0 && teamID == myTeam) continue;
-                if (imgui::HideBot && isBot) continue;
-
-                float dx = pos.X - camLoc.X, dy = pos.Y - camLoc.Y, dz = pos.Z - camLoc.Z;
-                float distMeters = sqrtf(dx*dx + dy*dy + dz*dz) / 100.f;
-                float maxDist = (ESPMaxDistance > 10.f) ? ESPMaxDistance : 450.f;
-                if (distMeters < 1.5f || distMeters > maxDist) continue;
-
-                if (isBot) foundBots++; else foundPlayers++;
-
-                MVec3 headPos = { pos.X, pos.Y, pos.Z + 80.f };
-                MVec3 footPos = { pos.X, pos.Y, pos.Z - 85.f };
-                ImVec2 sHead, sFoot;
-
-                if (SafeW2S(headPos, camLoc, camRot, camFov, ScreenW, ScreenH, sHead) &&
-                    SafeW2S(footPos, camLoc, camRot, camFov, ScreenW, ScreenH, sFoot)) {
-                    float boxH = fabsf(sFoot.y - sHead.y);
-                    float boxW = boxH * 0.50f;
-                    ImU32 col = isBot ? IM_COL32(0, 220, 255, 255) : IM_COL32(255, 30, 85, 255);
-
-                    bool drawAnyOption = imgui::Boxes || imgui::Line || imgui::Health || imgui::Distance || imgui::TeamID || imgui::Name;
-                    if (imgui::Boxes || !drawAnyOption) {
-                        float cw = boxW * 0.25f, ch = boxH * 0.20f;
-                        float x1 = sHead.x - boxW * 0.5f, y1 = sHead.y;
-                        float x2 = sHead.x + boxW * 0.5f, y2 = sFoot.y;
-                        draw->AddLine(ImVec2(x1, y1), ImVec2(x1 + cw, y1), col, 1.8f);
-                        draw->AddLine(ImVec2(x1, y1), ImVec2(x1, y1 + ch), col, 1.8f);
-                        draw->AddLine(ImVec2(x2, y1), ImVec2(x2 - cw, y1), col, 1.8f);
-                        draw->AddLine(ImVec2(x2, y1), ImVec2(x2, y1 + ch), col, 1.8f);
-                        draw->AddLine(ImVec2(x1, y2), ImVec2(x1 + cw, y2), col, 1.8f);
-                        draw->AddLine(ImVec2(x1, y2), ImVec2(x1, y2 - ch), col, 1.8f);
-                        draw->AddLine(ImVec2(x2, y2), ImVec2(x2 - cw, y2), col, 1.8f);
-                        draw->AddLine(ImVec2(x2, y2), ImVec2(x2, y2 - ch), col, 1.8f);
-                    }
-                    if (imgui::Line) {
-                        draw->AddLine(ImVec2(ScreenW * 0.5f, 94.f * uiScale), ImVec2(sHead.x, sHead.y), col, 1.3f);
-                    }
-                    if (imgui::Health || !drawAnyOption) {
-                        float hpRatio = ImClamp(health / maxHealth, 0.f, 1.f);
-                        float barW = 100.f * uiScale, barH = 22.f * uiScale;
-                        float bx = sHead.x - barW * 0.5f, by = sHead.y - barH - 6.f * uiScale;
-                        draw->AddRectFilled(ImVec2(bx, by), ImVec2(bx + barW, by + barH), IM_COL32(5, 15, 25, 225), 3.f * uiScale);
-                        draw->AddRect(ImVec2(bx, by), ImVec2(bx + barW, by + barH), col, 3.f * uiScale, 0, 1.f);
-                        draw->AddRectFilled(ImVec2(bx + 2.f, by + barH - 5.f * uiScale),
-                                            ImVec2(bx + 2.f + (barW - 4.f) * hpRatio, by + barH - 2.f * uiScale),
-                                            IM_COL32(20, 210, 245, 255), 1.f);
-                        if (font) {
-                            char info[48];
-                            snprintf(info, sizeof(info), "%.0f | %s", health, isBot ? "BOT" : "PLAYER");
-                            draw->AddText(font, 10.f * uiScale, ImVec2(bx + 5.f * uiScale, by + 3.f * uiScale), IM_COL32(255, 255, 255, 255), info);
-                        }
-                    }
-                    if (imgui::TeamID && teamID > 0) {
-                        char teamTxt[24];
-                        snprintf(teamTxt, sizeof(teamTxt), "Team %d", teamID);
-                        if (font) draw->AddText(font, 10.f * uiScale, ImVec2(sHead.x - 18.f * uiScale, sHead.y - 38.f * uiScale), IM_COL32(255, 220, 0, 255), teamTxt);
-                    }
-                    if (imgui::Distance || !drawAnyOption) {
-                        char distTxt[32];
-                        snprintf(distTxt, sizeof(distTxt), "%.0fm", distMeters);
-                        if (font) draw->AddText(font, 11.f * uiScale, ImVec2(sFoot.x - 14.f * uiScale, sFoot.y + 3.f * uiScale), IM_COL32(255, 255, 255, 255), distTxt);
-                    }
-                }
-            }
-
-            {
-                std::lock_guard<std::mutex> lk(g_EspMutex);
-                g_EnemyTotal = foundPlayers + foundBots;
-                g_HpOff = hpOff;
-                g_PovOff = povOff;
-            }
-
-            if (imgui::EnemyCount || imgui::Line) {
-                DrawMenuHudBadge(draw, ImVec2(ScreenW * 0.5f, 32.f * uiScale), 60.f * uiScale);
-            }
-            if (imgui::EnemyCount && font) {
-                char countBanner[64];
-                snprintf(countBanner, sizeof(countBanner), "ENEMY: %d   BOTS: %d", foundPlayers, foundBots);
-                ImVec2 sz = font->CalcTextSizeA(14.f * uiScale, FLT_MAX, 0.f, countBanner);
-                draw->AddRectFilled(ImVec2(ScreenW * 0.5f - sz.x * 0.5f - 10.f, 64.f * uiScale),
-                                    ImVec2(ScreenW * 0.5f + sz.x * 0.5f + 10.f, 88.f * uiScale),
-                                    IM_COL32(10, 25, 40, 230), 7.f * uiScale);
-                draw->AddRect(ImVec2(ScreenW * 0.5f - sz.x * 0.5f - 10.f, 64.f * uiScale),
-                              ImVec2(ScreenW * 0.5f + sz.x * 0.5f + 10.f, 88.f * uiScale),
-                              IM_COL32(25, 210, 237, 255), 7.f * uiScale, 0, 1.2f);
-                draw->AddText(font, 14.f * uiScale, ImVec2(ScreenW * 0.5f - sz.x * 0.5f, 68.f * uiScale), IM_COL32(255, 255, 255, 255), countBanner);
-            }
-        }
-
-        @implementation metalbiew
-        INI* config;
-
-        - (MTKView *)mtkView {
-            return (MTKView *)self.view;
-        }
-
-        - (void)loadView {
-            self.view = [[MTKView alloc] initWithFrame:CGRectMake(0, 0, kWidth, kHeight)];
-        }
-
-        - (void)viewDidLoad {
-            [super viewDidLoad];
-            self.mtkView.device = self.device;
-            self.mtkView.delegate = self;
-            self.mtkView.clearColor = MTLClearColorMake(0, 0, 0, 0);
-            self.mtkView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:0];
-            self.mtkView.clipsToBounds = YES;
-        }
-
-        - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil {
-            self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
-            NSString *documentsDirectory = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
-            NSFileManager *fileManager = [NSFileManager defaultManager];
-            NSString *filePath = [documentsDirectory stringByAppendingPathComponent:@"IMGUI.ini"];
-
-            if (![fileManager fileExistsAtPath:filePath]) {
-                [fileManager createFileAtPath:filePath contents:[NSData data] attributes:nil];
-            }
-
-            config = ini_load((char*)filePath.UTF8String);
-            _device = MTLCreateSystemDefaultDevice();
-            _commandQueue = [_device newCommandQueue];
-            if (!self.device) abort();
-            
-            IMGUI_CHECKVERSION();
-            ImGui::CreateContext();
-            ImGui::StyleColorsDark();
-            ImGuiIO& io = ImGui::GetIO(); (void)io;
-
-            ApplyImGuiStyle();
-            InitializeMenuFonts(io);
-            ImGui_ImplMetal_Init(_device);
-            
-            return self;
-        }
-
-        namespace Settings { int Tab = 0; }
-        namespace Variables { int ActiveTab = 1; }
-
-        - (void)drawInMTKView:(MTKView*)view {
-            [[HideFunsion sharedManager] addView:view isStreaming:hideHacker MenDeal:MenDeal];
-
-            ImGuiIO& io = ImGui::GetIO();
-            io.DisplaySize.x = view.bounds.size.width;
-            io.DisplaySize.y = view.bounds.size.height;
-            aimDisplayWidth.store(io.DisplaySize.x, std::memory_order_relaxed);
-            aimDisplayHeight.store(io.DisplaySize.y, std::memory_order_relaxed);
-
-            static bool s_configLoaded = false;
-            if (!s_configLoaded) { [self readIniConfig]; s_configLoaded = true; }
-            
-            CGFloat framebufferScale = view.window.screen.nativeScale ?: [UIScreen mainScreen].nativeScale;
-            io.DisplayFramebufferScale = ImVec2(framebufferScale, framebufferScale);
-            io.DeltaTime = 1.0f / float(view.preferredFramesPerSecond ?: 60);
-            
-            id<MTLCommandBuffer> commandBuffer = [self.commandQueue commandBuffer];
-            [self.view setUserInteractionEnabled:(MenDeal ? YES : NO)];
-
-            MTLRenderPassDescriptor* renderPassDescriptor = view.currentRenderPassDescriptor;
-            if (renderPassDescriptor != nil) {
-                id <MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:renderPassDescriptor];
-                [renderEncoder pushDebugGroup:@""];
-                
-                ImGui_ImplMetal_NewFrame(renderPassDescriptor);
-                ImGui::NewFrame();
-
-                RunSafeTW47ESPOnly(io.DisplaySize.x, io.DisplaySize.y);
-
-                RenderMenu();
-
-                if (MenDeal) {
-                    uintptr_t cam = 0, lp = 0; int cnt = 0;
-                    {
-                        std::lock_guard<std::mutex> lk(g_EspMutex);
-                        cam = g_CamMgr; lp = g_LocalPawn; cnt = g_EnemyTotal;
-                    }
-                    char status[160];
-                    snprintf(status, sizeof(status), "MAMAHALA TW 4.7 | Cam:%p | LP:%p | Enm:%d", (void*)cam, (void*)lp, cnt);
-                    ImGui::GetForegroundDrawList()->AddText(ImVec2(20, io.DisplaySize.y - 25), IM_COL32(255, 220, 0, 255), status);
-                }
-                    
-                ImGui::Render();
-                ImDrawData* draw_data = ImGui::GetDrawData();
-                ImGui_ImplMetal_RenderDrawData(draw_data, commandBuffer, renderEncoder);
-                
-                [renderEncoder popDebugGroup];
-                [renderEncoder endEncoding];
-                [commandBuffer presentDrawable:view.currentDrawable];
-            }
-
-            [commandBuffer commit];
-        }
-            
-        -(void) readIniConfig {
-            if (config) {
-                ini_remove(config,(char*)"modSkin",nullptr);
-                ini_remove(config,(char*)"modSwitch",nullptr);
-            }
-            imgui::ESP         = configManager::readBoolean(config, "ESP", "ESP", false);
-            imgui::Health      = configManager::readBoolean(config, "ESP", "HEALTH", false);
-            imgui::Line        = configManager::readBoolean(config, "ESP", "LINE", false);
-            imgui::Name        = configManager::readBoolean(config, "ESP", "NAME", false);
-            imgui::TeamID      = configManager::readBoolean(config, "ESP", "TEAM_ID", false);
-            imgui::Distance    = configManager::readBoolean(config, "ESP", "DISTANCE", false);
-            imgui::EnemyCount  = configManager::readBoolean(config, "ESP", "ENEMY_COUNT", false);
-            imgui::Weapon      = configManager::readBoolean(config, "ESP", "WEAPON", false);
-            imgui::Bone        = configManager::readBoolean(config, "ESP", "BONE", false);
-            imgui::GameInfo    = configManager::readBoolean(config, "ESP", "GAME_INFO", false);
-            imgui::EnemyAiming = configManager::readBoolean(config, "ESP", "ENEMY_AIMING", false);
-            imgui::Alert360    = configManager::readBoolean(config, "ESP", "ALERT_360", false);
-            IsStyle            = configManager::readInteger(config, "ESP", "STYLE", 1);
-            imgui::Boxes       = configManager::readBoolean(config, "ESP", "BOXES", false);
-            imgui::Items       = configManager::readBoolean(config, "ESP", "ITEMS", false);
-            imgui::Lootbox     = configManager::readBoolean(config, "ESP", "LOOTBOX", false);
-            imgui::Vehicle     = configManager::readBoolean(config, "ESP", "VEHICLE", false);
-            SetMenuLanguage(configManager::readInteger(config, "SYSTEM", "LANGUAGE", 0));
-            hideHacker         = configManager::readBoolean(config, "SYSTEM", "HIDERECORD", false);
-        }
-
-        - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {}
-
-        - (void)updateIOWithTouchEvent:(UIEvent *)event {
-            UITouch *anyTouch = event.allTouches.anyObject;
-            CGPoint touchLocation = [anyTouch locationInView:self.view];
-            ImGuiIO &io = ImGui::GetIO();
-            io.MousePos = ImVec2(touchLocation.x, touchLocation.y);
-            
-            BOOL hasActiveTouch = NO;
-            for (UITouch *touch in event.allTouches) {
-                if (touch.phase != UITouchPhaseEnded && touch.phase != UITouchPhaseCancelled) {
-                    hasActiveTouch = YES;
-                    break;
-                }
-            }
-            io.MouseDown[0] = hasActiveTouch;
-        }
-
-        - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
-        - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
-        - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
-        - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self updateIOWithTouchEvent:event]; }
-
-        const char *GetVehicleName(ASTExtraVehicleBase *Vehicle) { return "Vehicle"; }
-        FVector GetBoneLocationByName(ASTExtraPlayerCharacter *Actor, const char *BoneName) { return FVector(); }
-        ASTExtraPlayerCharacter* GetTargetByCrossDist() { return nullptr; }
-        long obbbbl() { return getRealOffset(kTW47_GUObjectArray); }
-        UWorld *GEWorld = nullptr;
-        UWorld *GetFullWorld() { return nullptr; }
-        TNameEntryArray *GetGNames() { return nullptr; }
-        void ResetGuestAccount() {}
-        void *RTL_language() { return 0; }
-
-        + (void)load {}
-        + (void)load1 {}
-
-        @end
-        EOF
-
-        # ٤. چالاککردنی IsLogin
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/bool IsLogin = false;/bool IsLogin = true;/g' {} +
-        find HMOOD -maxdepth 2 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.h" \) -exec sed -i '' 's/IsLogin = false;/IsLogin = true;/g' {} +
-
-    - name: Build Dylib
-      run: |
-        set -o pipefail
-        PROJ_FILE=$(find src -name "HMOOD_FUCK_MAX.xcodeproj" | head -n 1)
-        xcodebuild -project "$PROJ_FILE" \
-        -alltargets \
-        -configuration Release \
-        -sdk iphoneos \
-        ARCHS=arm64 \
-        ONLY_ACTIVE_ARCH=NO \
-        CODE_SIGNING_ALLOWED=NO \
-        CODE_SIGNING_REQUIRED=NO \
-        CODE_SIGN_IDENTITY="" \
-        OTHER_CFLAGS="-w" \
-        OTHER_CPLUSPLUSFLAGS="-w" \
-        SYMROOT=$PWD/build_out \
-        build | grep -E "error:|BUILD SUCCEEDED|BUILD FAILED" -C 3
-
-    - name: Collect MAMAHALA Dylib
-      run: |
-        mkdir -p output
-        find build_out -type f \( -name "*.dylib" -o -perm +111 \) -exec cp {} output/MAMAHALA.dylib \;
-        ls -lh output/
-
-    - name: Upload MAMAHALA Dylib
-      uses: actions/upload-artifact@v4
-      with:
-        name: MAMAHALA-TW-4.7-Dylib
-        path: output/MAMAHALA.dylib
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract PROJECT-NOCRASH.zip cleanly
+        run: |
+          set -euo pipefail
+          rm -rf work_src build_out
+          mkdir -p work_src build_out
+
+          ZIP_FILE=""
+          if [ -f "PROJECT-NOCRASH.zip" ]; then
+            ZIP_FILE="PROJECT-NOCRASH.zip"
+          else
+            ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1 || true)
+          fi
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: No .zip archive found in repository."
+            exit 1
+          fi
+
+          echo "Extracting archive: $ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d work_src
+
+          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1 || true)
+          if [ -z "$ENGINE_DIR" ]; then
+            echo "ERROR: ENGINE directory not found inside zip."
+            exit 1
+          fi
+          echo "Found ENGINE directory at: $ENGINE_DIR"
+
+      - name: Patch TW 4.7.0 offsets and bypass TeamID safely
+        run: |
+          set -euo pipefail
+          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
+
+          python3 - <<'PY'
+import glob
+import os
+import re
+
+engine_dir = os.environ["ENGINE_DIR"] if "ENGINE_DIR" in os.environ else ""
+if not engine_dir:
+    matches = glob.glob("work_src/**/ENGINE", recursive=True)
+    engine_dir = matches[0] if matches else ""
+
+if not engine_dir or not os.path.isdir(engine_dir):
+    raise SystemExit("ENGINE directory not found")
+
+# Update known TW 4.7.0 offsets where legacy offsets appear in source files
+replacements = [
+    ("0x10A47AF00", "0x10AF7CE68"),
+    ("0x104DAB6C4", "0x10553879C"),
+]
+
+# Remove direct TeamID equality/member checks that fail or crash when TeamID is absent in 4.7.0
+teamid_patterns = [
+    re.compile(r"^\s*if\s*\(\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*==\s*[A-Za-z0-9_.]+\s*->\s*TeamID\s*\)\s*continue\s*;\s*$"),
+    re.compile(r"\b([A-Za-z0-9_.]+)\s*->\s*TeamID\s*==\s*([A-Za-z0-9_.]+)\s*->\s*TeamID\s*\|\|\s*"),
+    re.compile(r"\s*\|\|\s*([A-Za-z0-9_.]+)\s*->\s*TeamID\s*==\s*([A-Za-z0-9_.]+)\s*"),
+]
+
+patched_files = 0
+for root, _, files in os.walk(engine_dir):
+    for name in files:
+        if not name.endswith((".mm", ".m", ".cpp", ".c", ".h", ".hpp")):
+            continue
+        path = os.path.join(root, name)
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except OSError:
+            continue
+
+        orig = content
+        for old_hex, new_hex in replacements:
+            content = content.replace(old_hex, new_hex)
+
+        lines = content.splitlines(keepends=True)
+        new_lines = []
+        for line in lines:
+            if any(p.search(line) for p in teamid_patterns[:1]):
+                continue
+            for pat in teamid_patterns[1:]:
+                line = pat.sub("", line)
+            new_lines.append(line)
+        content = "".join(new_lines)
+
+        if content != orig:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            patched_files += 1
+            print(f"Patched: {path}")
+
+print(f"Total patched source files: {patched_files}")
+PY
+
+      - name: Compile MAMAHALA TW 4.7.0 dylib with clang/llvm
+        run: |
+          set -euo pipefail
+          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
+          OUT_DYLIB="$(pwd)/build_out/MAMAHALA_TW_470.dylib"
+
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)
+          if [ -z "$SDK_PATH" ]; then
+            echo "ERROR: iphoneos SDK not found on runner."
+            exit 1
+          fi
+
+          SOURCES=()
+          for dir in "$ENGINE_DIR" "$ENGINE_DIR/ESP" "$ENGINE_DIR/ESP/imgui" "$ENGINE_DIR/PatchNonJB" "$ENGINE_DIR/authcheatbot" "$ENGINE_DIR/SDK"; do
+            if [ -d "$dir" ]; then
+              while IFS= read -r -d '' f; do
+                SOURCES+=("$f")
+              done < <(find "$dir" -maxdepth 1 -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" \) -print0)
+            fi
+          done
+
+          if [ "${#SOURCES[@]}" -eq 0 ]; then
+            echo "ERROR: No compilable source files found in $ENGINE_DIR"
+            exit 1
+          fi
+
+          echo "Compiling ${#SOURCES[@]} source files into $OUT_DYLIB ..."
+          clang++ \
+            -arch arm64 \
+            -isysroot "$SDK_PATH" \
+            -miphoneos-version-min=14.0 \
+            -dynamiclib \
+            -w \
+            -std=gnu++17 \
+            -fno-rtti \
+            -fno-exceptions \
+            -DNDEBUG \
+            -I"$ENGINE_DIR" \
+            -I"$ENGINE_DIR/ESP" \
+            -I"$ENGINE_DIR/ESP/imgui" \
+            -I"$ENGINE_DIR/PatchNonJB" \
+            -I"$ENGINE_DIR/authcheatbot" \
+            -I"$ENGINE_DIR/SDK" \
+            "${SOURCES[@]}" \
+            -framework Foundation \
+            -framework UIKit \
+            -framework CoreGraphics \
+            -framework QuartzCore \
+            -framework Metal \
+            -framework MetalKit \
+            -framework Security \
+            -framework CoreTelephony \
+            -framework AVFoundation \
+            -o "$OUT_DYLIB" 2>&1 | tee build.log
+
+          ls -lh "$OUT_DYLIB"
+
+      - name: Show concise compiler errors on failure
+        if: failure()
+        run: |
+          grep -E "error:|fatal error:|undefined symbol" build.log || tail -n 50 build.log
+
+      - name: Upload built dylib artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAMAHALA-TW-470-Dylib
+          path: build_out/
