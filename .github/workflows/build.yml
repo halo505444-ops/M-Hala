@@ -1114,12 +1114,15 @@ jobs:
           )
           print(f"Patched getActors(): {c_actors}")
 
-          # 14. Remove global StaticClass() init, unused heavy image header, & rebrand ini filename
+          # 14. Remove global StaticClass() init, unused heavy image header/loaders, & rebrand ini filename
           code = code.replace(
               "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
               "// Removed global StaticClass() call"
           )
           code = code.replace('#import "ESP/ImageData.h"', '// #import "ESP/ImageData.h" (removed unused heavy images)')
+          code = re.sub(r'if\s*\(\s*!tex_\w+\s*\)\s*tex_\w+\s*=\s*CreateTextureFromMemory\s*\([^;]*\)\s*;', '// removed unused menu texture', code)
+          code = re.sub(r'\btex_\w+\s*=\s*CreateTextureFromMemory\s*\([^;]*\)\s*;', '// removed unused menu texture', code)
+          code = re.sub(r'CreateTextureFromMemory\s*\([^;]*img_\w+[^;]*\)', 'nil', code)
           code = code.replace('@"ENGINE.ini"', '@"MAMAHALA.ini"')
 
           # 15. Comment out unused authcheatbot & PatchNonJB imports
