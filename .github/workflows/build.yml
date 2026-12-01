@@ -1,75 +1,210 @@
-name: MAMAHALA TW 4.7 Build
+name: Build ENGINE 4.7 TW
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Build MAMAHALA TW 4.7 ESP dylib
+      - name: Check Required Zip Files
         run: |
-          set -e
-          rm -rf work_src build_out obj_out
-          mkdir -p work_src build_out obj_out
-          unzip -q PROJECT-NOCRASH.zip -d work_src
-          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
-          WORK_ROOT="$(cd "$(dirname "$ENGINE_DIR")" && pwd)"
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          if [ ! -f "PROJECT-NOCRASH.zip" ]; then
+            echo "ERROR: PROJECT-NOCRASH.zip not found in repository root!"
+            exit 1
+          fi
+          if [ ! -f "MUELLER SDK IOS 4.7.zip" ]; then
+            echo "ERROR: 'MUELLER SDK IOS 4.7.zip' not found! Please upload it next to PROJECT-NOCRASH.zip."
+            exit 1
+          fi
 
-          cat <<'EOF' > "$ENGINE_DIR/SDK.hpp"
-          #pragma once
-          #include <cstdint>
-          #include <string>
-          #include <vector>
-          #include <array>
-          #include <cmath>
-          #include <cstring>
-          #include <cstdlib>
+      - name: Extract Project & MUELLER SDK 4.7
+        run: |
+          rm -rf build_work
+          mkdir -p build_work
+          unzip -q "PROJECT-NOCRASH.zip" -d build_work
+          unzip -q "MUELLER SDK IOS 4.7.zip" -d build_work/sdk_tmp
+
+          SDK_ROOT=$(find build_work/sdk_tmp -name "SDK.hpp" -print -quit | xargs dirname)
+          echo "Found SDK at: $SDK_ROOT"
+          cp "$SDK_ROOT/SDK.hpp" build_work/ENGINE/SDK.hpp
+          rm -rf build_work/ENGINE/SDK
+          cp -R "$SDK_ROOT/SDK" build_work/ENGINE/SDK
+
+          rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
+          find build_work/ENGINE -name ".DS_Store" -delete
+
+      - name: Auto-Patch Offsets (4.7.0 TW), Crash Fixes & Makefile
+        run: |
+          python3 - << 'EOF'
+          import os, re, glob
+
+          mm_path = "build_work/ENGINE/metalbiew.mm"
+          with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
+              code = f.read()
+
+          # 1. Update GUObjectArray & GName Function offsets to 4.7.0 (GL, KR, TW, VNG)
+          replacements = {
+              "0x10A288B80": "0x10AEEA7E8",  # GL GUObject
+              "0x10A49C000": "0x10AAD3898",  # KR GUObject
+              "0x10A47AF00": "0x10AF7CE68",  # TW GUObject
+              "0x10A199600": "0x10AAAC2E8",  # VNG GUObject
+              "0x104C0F1E8": "0x105487F70",  # GL GNames
+              "0x104DD2100": "0x10522AC98",  # KR GNames
+              "0x104DAB6C4": "0x10553879C",  # TW GNames
+              "0x104B79BC4": "0x105231F04",  # VNG GNames
+          }
+          for old, new in replacements.items():
+              code = code.replace(old, new)
+
+          # 2. Comment out unused imports that cause missing symbols / header conflicts
+          code = code.replace('#import "PatchNonJB/PatchNonJB.h"', '// #import "PatchNonJB/PatchNonJB.h"')
+          code = code.replace('#import "authcheatbot/MBProgressHUD.h"', '// #import "authcheatbot/MBProgressHUD.h"')
+
+          # 3. Fix forward declaration compile error for isInsideFOV
+          if "bool isInsideFOV(int x, int y);" not in code:
+              code = code.replace(
+                  "auto GetTargetForAimBotByFOV() {",
+                  "bool isInsideFOV(int x, int y);\n\nauto GetTargetForAimBotByFOV() {"
+              )
+
+          # 4. Fix 4.7 crash caused by unused getActors() reading encrypted PersistentLevel + 0xA0
+          code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
+
+          # 5. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController on first frame
+          code = code.replace(
+              "if (localPlayer) {\n                        if (WideView) {",
+              "if (localPlayer) {\n                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n                        if (WideView) {"
+          )
+          code = code.replace(
+              "FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;",
+              "if (!g_PlayerController || !g_PlayerController->PlayerCameraManager) continue;\n                                                FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;"
+          )
+          # Note: 'continue' is not inside a loop in that block, replace with safe return/if guard:
+          code = code.replace(
+              "if (!g_PlayerController || !g_PlayerController->PlayerCameraManager) continue;\n                                                FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;\n                                                FRotator CamRot = g_PlayerController->PlayerCameraManager->CameraCache.POV.Rotation;",
+              "if (g_PlayerController && g_PlayerController->PlayerCameraManager) {\n                                                FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;\n                                                FRotator CamRot = g_PlayerController->PlayerCameraManager->CameraCache.POV.Rotation;"
+          )
+          code = code.replace(
+              "if (AimBotSpeed > 0) {\n                                                    g_LocalPlayer->AddControllerYawInput(Delta.Yaw / AimBotSpeed);    \n                                                    g_LocalPlayer->AddControllerPitchInput(Delta.Pitch / AimBotSpeed);\n                                                }",
+              "if (AimBotSpeed > 0) {\n                                                    g_LocalPlayer->AddControllerYawInput(Delta.Yaw / AimBotSpeed);\n                                                    g_LocalPlayer->AddControllerPitchInput(Delta.Pitch / AimBotSpeed);\n                                                }\n                                                }"
+          )
+
+          # 6. Fix Watchdog startup freeze in + (void)load by moving loops off main thread
+          load_pattern = re.compile(r"\+ \(void\)load\s*\{[\s\S]*?\+ \(void\)load1\s*\{[\s\S]*?\}\s*(?=__attribute__)", re.MULTILINE)
+          new_load = """+ (void)load
+          {
+              dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                  while (!Get_module_base()) {
+                      sleep(1);
+                  }
+                  while (!FName::GNames) {
+                      FName::GNames = GetGNames();
+                      sleep(1);
+                  }
+                  while (!UObject::GUObjectArray) {
+                      UObject::GUObjectArray = (FUObjectArray *)(obbbbl());
+                      sleep(1);
+                  }
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      [self load1];
+                  });
+              });
+          }
+          + (void)load1
+          {
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  RTL_language();
+              });
+          }
+          """
+          code, count = load_pattern.subn(new_load, code, count=1)
+          print(f"Patched +load blocks: {count}")
+
+          with open(mm_path, "w", encoding="utf-8") as f:
+              f.write(code)
+
+          # 7. Collect needed SDK cpp files that actually exist in ENGINE/SDK/
+          sdk_candidates = [
+              "SDK/MUELLER-IOS_Basic.cpp",
+              "SDK/MUELLER-IOS_Basic_functions.cpp",
+              "SDK/MUELLER-IOS_CoreUObject_functions.cpp",
+              "SDK/MUELLER-IOS_Engine_functions.cpp",
+              "SDK/MUELLER-IOS_ShadowTrackerExtra_functions.cpp",
+              "SDK/MUELLER-IOS_Gameplay_functions.cpp",
+              "SDK/MUELLER-IOS_VehicleAvatarComponent_BP_functions.cpp",
+          ]
+          sdk_files = [p for p in sdk_candidates if os.path.exists(os.path.join("build_work/ENGINE", p))]
+          print("Included SDK cpp files:", sdk_files)
+
+          makefile_content = f"""THEOS ?= $(HOME)/theos
+          TARGET := iphone:clang:latest:14.0
+          ARCHS = arm64
+          DEBUG = 0
+          FINALPACKAGE = 1
+          FOR_RELEASE = 1
+          THEOS_PACKAGE_SCHEME = rootless
+
+          include $(THEOS)/makefiles/common.mk
+
+          TWEAK_NAME = ENGINE
+
+          ENGINE_FRAMEWORKS = Metal MetalKit IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController
+          ENGINE_LDFLAGS +=
+          ENGINE_CCFLAGS = -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -Wno-module-import-in-extern-c
+          ENGINE_CFLAGS = -w -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value
+
+          ENGINE_FILES = metalbiew.mm \\
+          \tESP/PubgLoad.mm \\
+          \tESP/FarsiType.cpp \\
+          \tESP/ini_rw.cpp \\
+          \t$(wildcard authcheatbot/*.m) \\
+          \t$(wildcard ESP/imgui/*.mm) \\
+          \t$(filter-out ESP/imgui/imgui_demo.cpp, $(wildcard ESP/imgui/*.cpp)) \\
+          \t{' '.join(sdk_files)}
+
+          include $(THEOS_MAKE_PATH)/tweak.mk
+          """
+
+          with open("build_work/ENGINE/Makefile", "w", encoding="utf-8") as f:
+              f.write(makefile_content)
+
+          print("Successfully patched metalbiew.mm and Makefile for 4.7.0 TW!")
           EOF
 
-          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' -e 's/0x104DAB6C4/0x10553879C/g' -e 's/DUCK-IOS/MAMAHALA/g' -e 's/DUCK_MENU/MAMAHALA_MENU/g' -e 's/DUCK/MAMAHALA/g' -e '/->TeamID == .*->TeamID/d' {} +
+      - name: Install Dependencies & Setup Theos
+        run: |
+          brew install ldid dpkg xz
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          curl -sL https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS14.5.sdk.tar.xz -o /tmp/sdk.tar.xz || true
+          if [ -s /tmp/sdk.tar.xz ]; then
+            tar -xf /tmp/sdk.tar.xz -C "$HOME/theos/sdks"
+          fi
 
-          IDX=0
-          OBJS=""
-          for dir in "$ENGINE_DIR" "$ENGINE_DIR/ESP" "$ENGINE_DIR/ESP/imgui" "$ENGINE_DIR/PatchNonJB" "$ENGINE_DIR/authcheatbot" "$ENGINE_DIR/SDK"; do
-            [ -d "$dir" ] || continue
-            for f in "$dir"/*.mm; do
-              [ -f "$f" ] || continue
-              IDX=$((IDX + 1))
-              O="obj_out/o_${IDX}.o"
-              clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -fobjc-arc -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
-              OBJS="$OBJS $O"
-            done
-            for f in "$dir"/*.m; do
-              [ -f "$f" ] || continue
-              IDX=$((IDX + 1))
-              O="obj_out/o_${IDX}.o"
-              clang -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -fobjc-arc -w -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
-              OBJS="$OBJS $O"
-            done
-            for f in "$dir"/*.cpp "$dir"/*.c; do
-              [ -f "$f" ] || continue
-              IDX=$((IDX + 1))
-              O="obj_out/o_${IDX}.o"
-              clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
-              OBJS="$OBJS $O"
-            done
-          done
+      - name: Compile Tweak (4.7 TW)
+        working-directory: build_work/ENGINE
+        env:
+          THEOS: ${{ runner.home }}/theos
+        run: |
+          make clean || true
+          make package -j$(sysctl -n hw.ncpu)
 
-          clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -dynamiclib $OBJS -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -framework Metal -framework MetalKit -framework Security -framework CoreTelephony -framework AVFoundation -o build_out/MAMAHALA.dylib 2>&1 | tee -a build.log
+      - name: Collect Output (.deb & .dylib)
+        run: |
+          mkdir -p output
+          find build_work/ENGINE/packages -name "*.deb" -exec cp {} output/ \;
+          find build_work/ENGINE/.theos/obj -name "ENGINE.dylib" -exec cp {} output/ \;
+          ls -la output
 
-      - name: Show errors
-        if: failure()
-        run: grep -E "error:|fatal error:|undefined symbol" build.log || tail -n 40 build.log
-
-      - name: Upload MAMAHALA.dylib
-        if: success()
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-TW-470-Dylib
-          path: build_out/
+          name: ENGINE-4.7-TW
+          path: output/
