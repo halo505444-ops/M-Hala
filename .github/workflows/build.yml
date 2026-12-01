@@ -8,163 +8,66 @@ on:
 jobs:
   build:
     runs-on: macos-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Extract PROJECT-NOCRASH.zip cleanly
+      - name: Build MAMAHALA.dylib
         run: |
-          set -euo pipefail
+          set -e
           rm -rf work_src build_out obj_out
           mkdir -p work_src build_out obj_out
-
-          ZIP_FILE=""
-          if [ -f "PROJECT-NOCRASH.zip" ]; then
-            ZIP_FILE="PROJECT-NOCRASH.zip"
-          else
-            ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1 || true)
-          fi
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No .zip archive found in repository."
-            exit 1
-          fi
-
-          unzip -q "$ZIP_FILE" -d work_src
-          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1 || true)
-          if [ -z "$ENGINE_DIR" ]; then
-            echo "ERROR: ENGINE directory not found inside zip."
-            exit 1
-          fi
-          echo "Found ENGINE directory at: $ENGINE_DIR"
-
-      - name: Patch MAMAHALA TW 4.7.0 offsets and bypass TeamID safely
-        run: |
-          set -euo pipefail
-          ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
-
-          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) | while IFS= read -r file; do
-            sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' \
-                      -e 's/0x104DAB6C4/0x10553879C/g' \
-                      -e 's/DUCK-IOS/MAMAHALA/g' \
-                      -e 's/DUCK_MENU/MAMAHALA_MENU/g' \
-                      -e 's/DUCK/MAMAHALA/g' \
-                      -e '/->TeamID == .*->TeamID/d' \
-                      "$file"
-          done
-
-      - name: Compile MAMAHALA TW 4.7.0 dylib with clang++
-        run: |
-          set -euo pipefail
+          unzip -q PROJECT-NOCRASH.zip -d work_src
           ENGINE_DIR=$(find work_src -maxdepth 3 -type d -name "ENGINE" | head -n 1)
           WORK_ROOT="$(cd "$(dirname "$ENGINE_DIR")" && pwd)"
-          OUT_DYLIB="$(pwd)/build_out/MAMAHALA.dylib"
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
 
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)
-          if [ -z "$SDK_PATH" ]; then
-            echo "ERROR: iphoneos SDK not found on runner."
-            exit 1
-          fi
+          cat <<'EOF' > "$ENGINE_DIR/SDK.hpp"
+          #pragma once
+          #include <cstdint>
+          #include <string>
+          #include <vector>
+          #include <array>
+          #include <cmath>
+          #include <cstring>
+          #include <cstdlib>
+          EOF
 
-          INCLUDE_FLAGS=(
-            -I"$WORK_ROOT"
-            -I"$ENGINE_DIR"
-            -I"$ENGINE_DIR/ESP"
-            -I"$ENGINE_DIR/ESP/imgui"
-            -I"$ENGINE_DIR/PatchNonJB"
-            -I"$ENGINE_DIR/authcheatbot"
-            -I"$ENGINE_DIR/SDK"
-          )
+          find "$ENGINE_DIR" -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.hpp" \) -exec sed -i '' -e 's/0x10A47AF00/0x10AF7CE68/g' -e 's/0x104DAB6C4/0x10553879C/g' -e 's/DUCK-IOS/MAMAHALA/g' -e 's/DUCK_MENU/MAMAHALA_MENU/g' -e 's/DUCK/MAMAHALA/g' {} +
 
-          OBJ_FILES=()
           IDX=0
-
+          OBJS=""
           for dir in "$ENGINE_DIR" "$ENGINE_DIR/ESP" "$ENGINE_DIR/ESP/imgui" "$ENGINE_DIR/PatchNonJB" "$ENGINE_DIR/authcheatbot" "$ENGINE_DIR/SDK"; do
             [ -d "$dir" ] || continue
-
-            while IFS= read -r -d '' f; do
+            for f in "$dir"/*.mm; do
+              [ -f "$f" ] || continue
               IDX=$((IDX + 1))
-              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
-              clang++ \
-                -arch arm64 \
-                -isysroot "$SDK_PATH" \
-                -miphoneos-version-min=14.0 \
-                -fobjc-arc \
-                -w \
-                -std=gnu++17 \
-                -fno-rtti \
-                -fno-exceptions \
-                -DNDEBUG \
-                "${INCLUDE_FLAGS[@]}" \
-                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
-              OBJ_FILES+=("$OBJ_PATH")
-            done < <(find "$dir" -maxdepth 1 -type f -name "*.mm" -print0)
-
-            while IFS= read -r -d '' f; do
+              O="obj_out/o_${IDX}.o"
+              clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -fobjc-arc -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
+              OBJS="$OBJS $O"
+            done
+            for f in "$dir"/*.m; do
+              [ -f "$f" ] || continue
               IDX=$((IDX + 1))
-              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
-              clang \
-                -arch arm64 \
-                -isysroot "$SDK_PATH" \
-                -miphoneos-version-min=14.0 \
-                -fobjc-arc \
-                -w \
-                -DNDEBUG \
-                "${INCLUDE_FLAGS[@]}" \
-                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
-              OBJ_FILES+=("$OBJ_PATH")
-            done < <(find "$dir" -maxdepth 1 -type f -name "*.m" -print0)
-
-            while IFS= read -r -d '' f; do
+              O="obj_out/o_${IDX}.o"
+              clang -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -fobjc-arc -w -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
+              OBJS="$OBJS $O"
+            done
+            for f in "$dir"/*.cpp "$dir"/*.c; do
+              [ -f "$f" ] || continue
               IDX=$((IDX + 1))
-              OBJ_PATH="$(pwd)/obj_out/obj_${IDX}.o"
-              clang++ \
-                -arch arm64 \
-                -isysroot "$SDK_PATH" \
-                -miphoneos-version-min=14.0 \
-                -w \
-                -std=gnu++17 \
-                -fno-rtti \
-                -fno-exceptions \
-                -DNDEBUG \
-                "${INCLUDE_FLAGS[@]}" \
-                -c "$f" -o "$OBJ_PATH" 2>&1 | tee -a build.log
-              OBJ_FILES+=("$OBJ_PATH")
-            done < <(find "$dir" -maxdepth 1 -type f \( -name "*.cpp" -o -name "*.c" \) -print0)
+              O="obj_out/o_${IDX}.o"
+              clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -I"$WORK_ROOT" -I"$ENGINE_DIR" -I"$ENGINE_DIR/ESP" -I"$ENGINE_DIR/ESP/imgui" -I"$ENGINE_DIR/PatchNonJB" -I"$ENGINE_DIR/authcheatbot" -I"$ENGINE_DIR/SDK" -c "$f" -o "$O" 2>&1 | tee -a build.log
+              OBJS="$OBJS $O"
+            done
           done
 
-          if [ "${#OBJ_FILES[@]}" -eq 0 ]; then
-            echo "ERROR: No object files were compiled."
-            exit 1
-          fi
+          clang++ -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 -dynamiclib $OBJS -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -framework Metal -framework MetalKit -framework Security -framework CoreTelephony -framework AVFoundation -o build_out/MAMAHALA.dylib 2>&1 | tee -a build.log
 
-          echo "Linking ${#OBJ_FILES[@]} object files into $OUT_DYLIB ..."
-          clang++ \
-            -arch arm64 \
-            -isysroot "$SDK_PATH" \
-            -miphoneos-version-min=14.0 \
-            -dynamiclib \
-            "${OBJ_FILES[@]}" \
-            -framework Foundation \
-            -framework UIKit \
-            -framework CoreGraphics \
-            -framework QuartzCore \
-            -framework Metal \
-            -framework MetalKit \
-            -framework Security \
-            -framework CoreTelephony \
-            -framework AVFoundation \
-            -o "$OUT_DYLIB" 2>&1 | tee -a build.log
-
-          ls -lh "$OUT_DYLIB"
-
-      - name: Show concise compiler errors on failure
+      - name: Show errors
         if: failure()
-        run: |
-          grep -E "error:|fatal error:|undefined symbol" build.log || tail -n 50 build.log
+        run: grep -E "error:|fatal error:|undefined symbol" build.log || tail -n 40 build.log
 
-      - name: Upload built MAMAHALA dylib artifact
+      - name: Upload MAMAHALA.dylib
         if: success()
         uses: actions/upload-artifact@v4
         with:
