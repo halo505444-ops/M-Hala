@@ -46,16 +46,43 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Auto-Patch Offsets (4.7.0 TW), Rebrand to MAMAHALA, Crash Fixes & Makefile
+      - name: Auto-Patch Offsets (4.7.0 TW), Rebrand to MAMAHALA, Fix Errors & Makefile
         run: |
           python3 - << 'EOF'
           import os, re, textwrap
 
+          # 0. Fix any legacy <netinet6/in6.h> direct includes across the project just in case
+          for root, _, files in os.walk("build_work/ENGINE"):
+              for fn in files:
+                  if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
+                      fp = os.path.join(root, fn)
+                      try:
+                          with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+                              txt = f.read()
+                          if "netinet6/in6.h" in txt:
+                              txt = txt.replace("netinet6/in6.h", "netinet/in.h")
+                              with open(fp, "w", encoding="utf-8") as f:
+                                  f.write(txt)
+                              print(f"Fixed netinet6/in6.h in: {fp}")
+                      except Exception:
+                          pass
+
           mm_path = "build_work/ENGINE/metalbiew.mm"
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
-              code = f.read()
+              code = f.read().replace("\r\n", "\n")
 
-          # 1. Update GUObjectArray & GName Function offsets to 4.7.0 (GL, KR, TW, VNG)
+          # 1. Ensure required modern C++ standard headers are included for Xcode 26 libc++
+          extra_headers = textwrap.dedent("""\
+          #include <algorithm>
+          #include <chrono>
+          #include <limits>
+          #include <mutex>
+          #include <unordered_set>
+          #include <vector>
+          """)
+          code = extra_headers + code
+
+          # 2. Update GUObjectArray & GName Function offsets to 4.7.0 (GL, KR, TW, VNG)
           replacements = {
               "0x10A288B80": "0x10AEEA7E8",  # GL GUObject
               "0x10A49C000": "0x10AAD3898",  # KR GUObject
@@ -69,7 +96,7 @@ jobs:
           for old, new in replacements.items():
               code = code.replace(old, new)
 
-          # 2. Rebrand all menu & branding names to MAMAHALA
+          # 3. Rebrand all menu & branding names to MAMAHALA
           rebrand_map = {
               '"DUCK_MENU"': '"MAMAHALA"',
               '"DUCK-IOS"': '"MAMAHALA"',
@@ -80,36 +107,46 @@ jobs:
           for old, new in rebrand_map.items():
               code = code.replace(old, new)
 
-          # 3. Comment out unused imports that cause missing symbols / header conflicts
-          code = code.replace('#import "PatchNonJB/PatchNonJB.h"', '// #import "PatchNonJB/PatchNonJB.h"')
-          code = code.replace('#import "authcheatbot/MBProgressHUD.h"', '// #import "authcheatbot/MBProgressHUD.h"')
+          # 4. Comment out all unused authcheatbot & PatchNonJB imports
+          code = re.sub(r'^(\s*#(?:import|include)\s+"authcheatbot/[^"]+")', r'// \1', code, flags=re.MULTILINE)
+          code = re.sub(r'^(\s*#(?:import|include)\s+"PatchNonJB/[^"]+")', r'// \1', code, flags=re.MULTILINE)
 
-          # 4. Fix forward declaration compile error for isInsideFOV
+          # 5. Fix forward declaration compile error for isInsideFOV
           if "bool isInsideFOV(int x, int y);" not in code:
               code = code.replace(
                   "auto GetTargetForAimBotByFOV() {",
-                  "bool isInsideFOV(int x, int y);\n\nauto GetTargetForAimBotByFOV() {"
+                  "bool isInsideFOV(int x, int y);\n\nauto GetTargetForAimBotByFOV() {",
+                  1
               )
 
-          # 5. Fix 4.7 crash caused by unused getActors() reading encrypted PersistentLevel + 0xA0
+          # 6. Fix 4.7 crash caused by unused getActors() reading encrypted PersistentLevel + 0xA0
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          # 6. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController on first frame
-          code = code.replace(
-              "if (localPlayer) {\n                        if (WideView) {",
-              "if (localPlayer) {\n                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n                        if (WideView) {"
-          )
-          code = code.replace(
-              "FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;\n                                                FRotator CamRot = g_PlayerController->PlayerCameraManager->CameraCache.POV.Rotation;",
-              "if (g_PlayerController && g_PlayerController->PlayerCameraManager) {\n                                                FVector CamLoc = g_PlayerController->PlayerCameraManager->CameraCache.POV.Location;\n                                                FRotator CamRot = g_PlayerController->PlayerCameraManager->CameraCache.POV.Rotation;"
-          )
-          code = code.replace(
-              "if (AimBotSpeed > 0) {\n                                                    g_LocalPlayer->AddControllerYawInput(Delta.Yaw / AimBotSpeed);    \n                                                    g_LocalPlayer->AddControllerPitchInput(Delta.Pitch / AimBotSpeed);\n                                                }",
-              "if (AimBotSpeed > 0) {\n                                                    g_LocalPlayer->AddControllerYawInput(Delta.Yaw / AimBotSpeed);\n                                                    g_LocalPlayer->AddControllerPitchInput(Delta.Pitch / AimBotSpeed);\n                                                }\n                                                }"
+          # 7. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController on first frame
+          code = re.sub(
+              r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\))",
+              r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n\2",
+              code,
+              count=1
           )
 
-          # 7. Fix Watchdog startup freeze in + (void)load by moving loops off main thread
-          load_pattern = re.compile(r"\+ \(void\)load\s*\{[\s\S]*?\+ \(void\)load1\s*\{[\s\S]*?\}\s*(?=__attribute__)", re.MULTILINE)
+          # Safely wrap AimBot camera access block atomically so braces always stay balanced
+          cam_block_pattern = re.compile(
+              r"(FVector\s+CamLoc\s*=\s*g_PlayerController->PlayerCameraManager->CameraCache\.POV\.Location;[\s\S]*?AddControllerPitchInput\s*\([^\n;]+\);[^\n]*\n\s*\})",
+              re.MULTILINE
+          )
+          code, cam_count = cam_block_pattern.subn(
+              r"if (g_PlayerController && g_PlayerController->PlayerCameraManager) {\n                                                \1\n                                                }",
+              code,
+              count=1
+          )
+          print(f"Patched AimBot camera guard: {cam_count}")
+
+          # 8. Fix Watchdog startup freeze in + (void)load by moving loops off main thread
+          load_pattern = re.compile(
+              r"\+\s*\(void\)load\s*\{[\s\S]*?\+\s*\(void\)load1\s*\{[\s\S]*?\}\s*(?=__attribute__)",
+              re.MULTILINE
+          )
           new_load = textwrap.dedent("""\
           + (void)load
           {
@@ -137,13 +174,13 @@ jobs:
               });
           }
           """)
-          code, count = load_pattern.subn(new_load, code, count=1)
-          print(f"Patched +load blocks: {count}")
+          code, load_count = load_pattern.subn(new_load, code, count=1)
+          print(f"Patched +load blocks: {load_count}")
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
 
-          # 8. Rename plist & update control metadata to MAMAHALA
+          # 9. Rename plist & update control metadata to MAMAHALA
           old_plist = "build_work/ENGINE/ENGINE.plist"
           new_plist = "build_work/ENGINE/MAMAHALA.plist"
           if os.path.exists(old_plist):
@@ -159,7 +196,7 @@ jobs:
               with open(ctrl_path, "w", encoding="utf-8") as f:
                   f.write(ctrl)
 
-          # 9. Collect needed SDK cpp files that actually exist in ENGINE/SDK/
+          # 10. Collect needed SDK cpp files that actually exist in ENGINE/SDK/
           sdk_candidates = [
               "SDK/MUELLER-IOS_Basic.cpp",
               "SDK/MUELLER-IOS_Basic_functions.cpp",
@@ -185,16 +222,15 @@ jobs:
               "",
               "TWEAK_NAME = MAMAHALA",
               "",
-              "MAMAHALA_FRAMEWORKS = Metal MetalKit IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController",
+              "MAMAHALA_FRAMEWORKS = Metal MetalKit CoreTelephony IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController",
               "MAMAHALA_LDFLAGS +=",
-              "MAMAHALA_CCFLAGS = -w -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -Wno-module-import-in-extern-c",
-              "MAMAHALA_CFLAGS = -w -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value",
+              "MAMAHALA_CCFLAGS = -w -Wno-error -std=gnu++17 -fno-rtti -fno-exceptions -DNDEBUG -Wno-module-import-in-extern-c",
+              "MAMAHALA_CFLAGS = -w -Wno-error -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value",
               "",
               "MAMAHALA_FILES = metalbiew.mm \\",
               "\tESP/PubgLoad.mm \\",
               "\tESP/FarsiType.cpp \\",
               "\tESP/ini_rw.cpp \\",
-              "\t$(wildcard authcheatbot/*.m) \\",
               "\t$(wildcard ESP/imgui/*.mm) \\",
               "\t$(filter-out ESP/imgui/imgui_demo.cpp, $(wildcard ESP/imgui/*.cpp)) \\",
               "\t" + " ".join(sdk_files),
