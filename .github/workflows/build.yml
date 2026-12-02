@@ -54,7 +54,7 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Patch MAMAHALA Stable ESP, Memory Speed/Fly & Stealth Anti-Ban
+      - name: Patch MAMAHALA Spectate Auto-Hide ESP, Risk Guard & Dual-Mode VIP
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
@@ -216,7 +216,7 @@ jobs:
                       if "netinet6/in6.h" in t:
                           open(fp, "w").write(t.replace("netinet6/in6.h", "netinet/in.h"))
 
-          # 3. Movable IMG_5339.JPG Logo & Auto-Mounted Metal Overlay
+          # 3. Stealth Movable IMG_5339.JPG Logo & Auto-Mounted Metal Overlay
           pubgload_path = "build_work/ENGINE/ESP/PubgLoad.mm"
           if os.path.exists(pubgload_path):
               open(pubgload_path, "w", encoding="utf-8").write(textwrap.dedent("""\
@@ -283,6 +283,7 @@ jobs:
                       self.vna.view.frame = win.bounds;
                       self.vna.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
                       self.vna.view.userInteractionEnabled = NO;
+                      self.vna.view.tag = 0x5A1E;
                       if (win.rootViewController && win.rootViewController.view) {
                           [win.rootViewController.view addSubview:self.vna.view];
                       } else {
@@ -381,12 +382,14 @@ jobs:
           mm_path = "build_work/ENGINE/metalbiew.mm"
           code = open(mm_path, "r", errors="ignore").read().replace("\r\n", "\n")
 
-          # 4. C++ Headers, Zero-Syscall Pointer Guard & Type-Deduced Memory Speed/Fly Helpers
+          # 4. C++ Headers, Spectate/Report Auto-Hide ESP, Risk Guard Auto-Exit & VIP Memory Features
           extra_headers = textwrap.dedent("""\
+          #import <Security/Security.h>
           #include <algorithm>
           #include <chrono>
           #include <cmath>
           #include <cstdio>
+          #include <cstdlib>
           #include <cstring>
           #include <limits>
           #include <mutex>
@@ -398,14 +401,142 @@ jobs:
           #include <vector>
 
           static bool g_SDKReady = false;
+          static bool g_MainAccountMode = true;
+
+          // VIP Memory Features
           static bool g_SpeedHack = false;
           static float g_SpeedMult = 1.35f;
           static bool g_FlyMode = false;
-          static float g_FlySpeed = 1.2f;
+          static float g_FlySpeed = 1.15f;
+          static bool g_HighJump = false;
+          static float g_JumpHeight = 1.65f;
+          static bool g_CarFly = false;
+          static float g_CarFlySpeed = 1.30f;
+          static bool g_FastClimbSwim = false;
+          static bool g_NoShake = false;
+          static bool g_ClearFog = false;
+
+          // Spectate / Report Auto-Hide ESP & Panic Stealth
+          static bool g_SpectateAutoHideESP = true;
+          static bool g_EspHiddenBySpectate = false;
+          static bool g_PanicHideAll = false;
+          static int g_DetectedSpectators = 0;
+
+          // Guest Reset Status
+          static char g_GuestStatusMsg[160] = {0};
+          static bool g_GuestResetDone = false;
+
+          // Risk Guard & Safe Auto-Exit State
+          static bool g_RiskGuardEnabled = true;
+          static bool g_RiskAlertActive = false;
+          static uint64_t g_RiskTriggerMs = 0;
+          static int g_RiskReasonCode = 0; // 1 = High Aim Snap, 2 = Rapid Kill/Fire Streak, 3 = Spectate/Report Alert
+          static int g_RiskScore = 0;
+          static uint64_t g_RiskCooldownUntilMs = 0;
 
           static inline bool IsSafePtr(const void* p) {
               uintptr_t addr = (uintptr_t)p;
               return addr >= 0x100000000ULL && addr < 0x10000000000ULL && ((addr & 0x3ULL) == 0);
+          }
+
+          static void CleanTelemetryLogs() {
+              NSFileManager *fm = [NSFileManager defaultManager];
+              NSString *docs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+              NSString *caches = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches"];
+              NSArray<NSString *> *targets = @[
+                  [docs stringByAppendingPathComponent:@"ShadowTrackerExtra/Saved/Logs"],
+                  [docs stringByAppendingPathComponent:@"ShadowTrackerExtra/Saved/Crashes"],
+                  [caches stringByAppendingPathComponent:@"CrashSight"],
+                  [caches stringByAppendingPathComponent:@"Bugly"]
+              ];
+              for (NSString *dir in targets) {
+                  if ([fm fileExistsAtPath:dir]) {
+                      NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:dir error:nil];
+                      for (NSString *item in items) {
+                          [fm removeItemAtPath:[dir stringByAppendingPathComponent:item] error:nil];
+                      }
+                  }
+              }
+          }
+
+          static void ResetGuestSessionData(bool restartAfter) {
+              NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+              NSDictionary *dict = [defs dictionaryRepresentation];
+              for (id key in dict) {
+                  NSString *kStr = [key isKindOfClass:[NSString class]] ? (NSString *)key : nil;
+                  if (kStr && !([kStr hasPrefix:@"Apple"] || [kStr hasPrefix:@"NS"])) {
+                      [defs removeObjectForKey:kStr];
+                  }
+              }
+              [defs synchronize];
+
+              NSDictionary *secClasses[] = {
+                  @{ (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword },
+                  @{ (__bridge id)kSecClass : (__bridge id)kSecClassInternetPassword }
+              };
+              for (int i = 0; i < 2; i++) {
+                  SecItemDelete((__bridge CFDictionaryRef)secClasses[i]);
+              }
+
+              NSFileManager *fm = [NSFileManager defaultManager];
+              NSString *tmpDir = NSTemporaryDirectory();
+              NSArray<NSString *> *tmpItems = [fm contentsOfDirectoryAtPath:tmpDir error:nil];
+              for (NSString *it in tmpItems) {
+                  [fm removeItemAtPath:[tmpDir stringByAppendingPathComponent:it] error:nil];
+              }
+              NSString *docs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+              NSArray<NSString *> *guestFiles = @[
+                  @"GuestAccount.dat", @"guest.dat", @"guest_info.json", @"GuestInfo.plist"
+              ];
+              for (NSString *gf in guestFiles) {
+                  NSString *fp = [docs stringByAppendingPathComponent:gf];
+                  if ([fm fileExistsAtPath:fp]) {
+                      [fm removeItemAtPath:fp error:nil];
+                  }
+              }
+
+              CleanTelemetryLogs();
+              g_GuestResetDone = true;
+              snprintf(g_GuestStatusMsg, sizeof(g_GuestStatusMsg), "Guest Reset Complete - Reopen game for fresh Guest");
+
+              if (restartAfter) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(800 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                      exit(0);
+                  });
+              }
+          }
+
+          static void ResetAllMemoryFeatures() {
+              g_SpeedHack = false;
+              g_FlyMode = false;
+              g_HighJump = false;
+              g_CarFly = false;
+              g_FastClimbSwim = false;
+              g_NoShake = false;
+              g_ClearFog = false;
+              WideView = false;
+              Crosshair = false;
+              ModSkinn = false;
+              KillMessage = false;
+              DeadBox = false;
+          }
+
+          static void PerformSafeProtectiveExit() {
+              ResetAllMemoryFeatures();
+              CleanTelemetryLogs();
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                  exit(0);
+              });
+          }
+
+          static void TriggerRiskAlert(int reasonCode, uint64_t nowMs) {
+              if (!g_RiskGuardEnabled) return;
+              if (nowMs < g_RiskCooldownUntilMs) return;
+              if (!g_RiskAlertActive) {
+                  g_RiskAlertActive = true;
+                  g_RiskTriggerMs = nowMs;
+                  g_RiskReasonCode = reasonCode;
+              }
           }
 
           namespace MHMem {
@@ -424,6 +555,34 @@ jobs:
               void SetWalkSpeedImpl(M*, float, long) {}
 
               template <typename M>
+              auto SetSwimSpeedImpl(M* cm, float s, int) -> decltype(cm->MaxSwimSpeed = s, void()) {
+                  cm->MaxSwimSpeed = s;
+              }
+              template <typename M>
+              void SetSwimSpeedImpl(M*, float, long) {}
+
+              template <typename M>
+              auto SetClimbSpeedImpl(M* cm, float s, int) -> decltype(cm->MaxClimbSpeed = s, void()) {
+                  cm->MaxClimbSpeed = s;
+              }
+              template <typename M>
+              void SetClimbSpeedImpl(M*, float, long) {}
+
+              template <typename M>
+              auto SetJumpVelImpl(M* cm, float jv, int) -> decltype(cm->JumpZVelocity = jv, void()) {
+                  cm->JumpZVelocity = jv;
+              }
+              template <typename M>
+              void SetJumpVelImpl(M*, float, long) {}
+
+              template <typename M>
+              auto SetAirControlImpl(M* cm, float ac, int) -> decltype(cm->AirControl = ac, void()) {
+                  cm->AirControl = ac;
+              }
+              template <typename M>
+              void SetAirControlImpl(M*, float, long) {}
+
+              template <typename M>
               auto SetGravityImpl(M* cm, float g, int) -> decltype(cm->GravityScale = g, void()) {
                   cm->GravityScale = g;
               }
@@ -431,11 +590,11 @@ jobs:
               void SetGravityImpl(M*, float, long) {}
 
               template <typename M>
-              auto SetFlySpeedImpl(M* cm, float s, int) -> decltype(cm->MaxFlySpeed = s, void()) {
-                  cm->MaxFlySpeed = s;
+              auto GetVelZImpl(M* cm, int) -> decltype((float)cm->Velocity.Z) {
+                  return (float)cm->Velocity.Z;
               }
               template <typename M>
-              void SetFlySpeedImpl(M*, float, long) {}
+              float GetVelZImpl(M*, long) { return 0.0f; }
 
               template <typename M>
               auto SetVelZImpl(M* cm, float vz, int) -> decltype(cm->Velocity.Z = vz, void()) {
@@ -458,32 +617,63 @@ jobs:
               template <typename P>
               bool IsJumpingImpl(P*, long) { return false; }
 
-              template <typename E>
-              auto EnumCastImpl(E cur, uint8_t v, int) -> decltype(static_cast<decltype(cur.GetValue())>(v)) {
-                  return static_cast<decltype(cur.GetValue())>(v);
-              }
-              template <typename E>
-              auto EnumCastImpl(E, uint8_t v, long) -> E {
-                  return static_cast<E>(v);
-              }
-
-              template <typename M>
-              auto SetMoveModeImpl(M* cm, uint8_t m, int) -> decltype(cm->SetMovementMode(EnumCastImpl(cm->MovementMode, m, 0), 0), void()) {
-                  cm->SetMovementMode(EnumCastImpl(cm->MovementMode, m, 0), 0);
-              }
-              template <typename M>
-              auto SetMoveModeImpl(M* cm, uint8_t m, long) -> decltype(cm->MovementMode = EnumCastImpl(cm->MovementMode, m, 0), void()) {
-                  cm->MovementMode = EnumCastImpl(cm->MovementMode, m, 0);
-              }
-              template <typename M>
-              void SetMoveModeImpl(M*, uint8_t, ...) {}
-
               template <typename P>
               auto GetMoveCompImpl(P* p, int) -> decltype(p->CharacterMovement) {
                   return p->CharacterMovement;
               }
               template <typename P>
               void* GetMoveCompImpl(P*, long) { return nullptr; }
+
+              template <typename P>
+              auto GetVehImpl(P* p, int) -> decltype(p->CurrentVehicle) {
+                  return p->CurrentVehicle;
+              }
+              template <typename P>
+              void* GetVehImpl(P*, long) { return nullptr; }
+
+              template <typename C>
+              auto SetPrimVelImpl(C* c, const FVector& v, int) -> decltype(c->SetPhysicsLinearVelocity(v, false, FName()), void()) {
+                  c->SetPhysicsLinearVelocity(v, false, FName());
+              }
+              template <typename C>
+              auto SetPrimVelImpl(C* c, const FVector& v, long) -> decltype(c->SetAllPhysicsLinearVelocity(v, false), void()) {
+                  c->SetAllPhysicsLinearVelocity(v, false);
+              }
+              template <typename C>
+              void SetPrimVelImpl(C*, const FVector&, ...) {}
+
+              template <typename C>
+              auto SetPrimGravImpl(C* c, bool b, int) -> decltype(c->SetEnableGravity(b), void()) {
+                  c->SetEnableGravity(b);
+              }
+              template <typename C>
+              void SetPrimGravImpl(C*, bool, long) {}
+
+              template <typename V>
+              auto GetVehVelImpl(V* v, int) -> decltype(v->ReplicatedMovement.LinearVelocity) {
+                  return v->ReplicatedMovement.LinearVelocity;
+              }
+              template <typename V>
+              FVector GetVehVelImpl(V*, long) { return FVector{0.f, 0.f, 0.f}; }
+
+              template <typename V>
+              auto SetVehVelImpl(V* v, const FVector& vel, int) -> decltype(v->ReplicatedMovement.LinearVelocity = vel, void()) {
+                  v->ReplicatedMovement.LinearVelocity = vel;
+              }
+              template <typename V>
+              void SetVehVelImpl(V*, const FVector&, long) {}
+
+              // Safe SDK Spectator / Watcher Probe (returns 0 if property differs in SDK version)
+              template <typename P>
+              auto GetSpectatorCountImpl(P* p, int) -> decltype((int)p->SpectatorNum) {
+                  return (int)p->SpectatorNum;
+              }
+              template <typename P>
+              auto GetSpectatorCountImpl(P* p, long) -> decltype((int)p->WatcherNum) {
+                  return (int)p->WatcherNum;
+              }
+              template <typename P>
+              int GetSpectatorCountImpl(P*, ...) { return 0; }
           }
           """)
           code = extra_headers + code
@@ -541,7 +731,7 @@ jobs:
           if m_font:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
 
-          # 7. UI Helpers + Rock-Solid Anti-Jitter ImGui Snapshot Renderer
+          # 7. UI Helpers + Spectate/Report Auto-Hide Banner + Risk Guard Auto-Exit Table
           ui_and_snap = textwrap.dedent("""\
           static int MenuLang = 0;
 
@@ -549,6 +739,19 @@ jobs:
               if (MenuLang == 0) return sorani;
               if (MenuLang == 1) return badini;
               return english;
+          }
+
+          static void EnforceMainAccountSafety() {
+              if (!g_MainAccountMode) return;
+              ResetAllMemoryFeatures();
+              preferences.Config.SilentAim.VisCheck = true;
+              if (preferences.Config.SilentAim.Fov > 180.0f) {
+                  preferences.Config.SilentAim.Fov = 140.0f;
+              }
+              if (AimBotSpeed < 9.5f) {
+                  AimBotSpeed = 11.0f;
+                  if (smoothIndex > 1) smoothIndex = 1;
+              }
           }
 
           static void ApplyMAMAHALATheme() {
@@ -632,6 +835,158 @@ jobs:
               ImGui::Spacing();
           }
 
+          static void RenderSpectateAutoHideBanner() {
+              if (!g_EspHiddenBySpectate && !g_PanicHideAll) return;
+              ImDrawList* bg = ImGui::GetBackgroundDrawList();
+              if (!bg) return;
+              ImVec2 disp = ImGui::GetIO().DisplaySize;
+              if (disp.x <= 20.0f) return;
+
+              const char* msg = g_PanicHideAll
+                  ? tr("دۆخی شاردنەوەی خێرا چالاکە — هەموو ESP شارایەوە", "رەوشا ڤەشارتنا بلەز کارایە — هەمی ESP هاتە ڤەشارتن", "PANIC STEALTH ACTIVE — ESP HIDDEN FOR SAFETY")
+                  : tr("ئاگاداری: چاودێری/ڕیپۆرت تۆمار کرا — ESP خۆکارانە لادرا تا باند نەبیت", "ئاگەهداری: چاڤدێری/ریپۆرت هاتە تۆمارکرن — ESP ب خۆکاری رابوو دا باند نەبی", "ALERT: Spectate/Report Risk Detected — ESP Auto-Hidden to Prevent Ban");
+
+              ImVec2 ts = ImGui::CalcTextSize(msg);
+              float bx = (disp.x - ts.x) * 0.5f - 14.0f;
+              bg->AddRectFilled(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 28.0f, 68.0f), IM_COL32(28, 12, 14, 235), 8.0f);
+              bg->AddRect(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 28.0f, 68.0f), IM_COL32(255, 75, 80, 245), 8.0f, 0, 1.5f);
+              bg->AddText(ImVec2(bx + 14.0f, 47.0f), IM_COL32(255, 195, 75, 255), msg);
+          }
+
+          static void RenderRiskGuardTableIfActive() {
+              if (!g_RiskGuardEnabled || !g_RiskAlertActive) return;
+
+              uint64_t nowMs = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+
+              const uint64_t totalWindowMs = 5000ULL;
+              uint64_t elapsed = (nowMs >= g_RiskTriggerMs) ? (nowMs - g_RiskTriggerMs) : 0ULL;
+              int secLeft = (elapsed >= totalWindowMs) ? 0 : (int)((totalWindowMs - elapsed + 999ULL) / 1000ULL);
+
+              if (elapsed >= totalWindowMs) {
+                  PerformSafeProtectiveExit();
+                  return;
+              }
+
+              ImVec2 disp = ImGui::GetIO().DisplaySize;
+              if (disp.x <= 20.0f || disp.y <= 20.0f) return;
+
+              ImDrawList* bg = ImGui::GetBackgroundDrawList();
+              bg->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(4, 6, 10, 165));
+
+              ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+              ImGui::SetNextWindowSize(ImVec2(480.0f, 255.0f), ImGuiCond_Always);
+              ImGui::Begin("##MH_RISK_SHIELD_TABLE", nullptr,
+                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
+
+              ImVec4 warnRed = ImVec4(1.00f, 0.25f, 0.28f, 1.0f);
+              ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
+              ImVec4 safeCol = ImVec4(0.15f, 0.95f, 0.45f, 1.0f);
+
+              ImGui::SetWindowFontScale(1.18f);
+              ImGui::TextColored(warnRed, "%s", tr("ئاگاداری مەترسی باند و ڕیپۆرت!", "ئاگەهداریا مەترسیا باند و ریپۆرتی!", "ACCOUNT RISK & REPORT ALERT!"));
+              ImGui::SetWindowFontScale(1.0f);
+              ImGui::SameLine(340.0f);
+              ImGui::TextColored(goldCol, "%d s", secLeft);
+              ImGui::Separator();
+              ImGui::Spacing();
+
+              const char* reasonText = tr(
+                  "جووڵەی زۆری ئایم یان نیشانەی مەترسی تۆمار کراوە؛ ESP لادراوە و کاتی دەرچوون دەژمێردرێت.",
+                  "لڤینا زێدە یا ئایمی یان نیشانا مەترسیێ هاتە تۆمارکرن؛ ESP رابوو و دەمێ دەرکەفتنێ دهێتە هژمارتن.",
+                  "High aim snap or risk signal detected; ESP hidden and safe auto-exit countdown active."
+              );
+              if (g_RiskReasonCode == 2) {
+                  reasonText = tr(
+                      "تەقە و لێدانی زۆر خێرا لە ماوەیەکی کورتدا تۆمار کراوە؛ بۆ پاراستن دەردەچین.",
+                      "تەقە و لێدانا گەلەک بلەز د دەمەکێ کێم دا هاتە تۆمارکرن؛ بۆ پاراستنێ دەرکەڤە.",
+                      "Rapid firing/engagement streak detected; exiting to protect account behavior."
+                  );
+              } else if (g_RiskReasonCode == 3) {
+                  reasonText = tr(
+                      "نیشانەی چاودێریکردن (Spectate) یان مەترسی ڕیپۆرت تۆمار کراوە؛ ESP لادراوە بۆ پاراستن.",
+                      "نیشانا چاڤدێریکرنێ یان مەترسیا ریپۆرتی هاتە تۆمارکرن؛ ESP رابوو بۆ پاراستنێ.",
+                      "Spectator/report risk signal detected; ESP hidden and exit countdown started."
+                  );
+              }
+              ImGui::TextWrapped("%s", reasonText);
+              ImGui::Spacing();
+
+              if (ImGui::BeginTable("##mh_risk_tbl", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+                  ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 175.0f);
+                  ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch);
+
+                  ImGui::TableNextRow();
+                  ImGui::TableNextColumn();
+                  ImGui::TextColored(goldCol, "%s", tr("کاتی گەڕانەوە", "دەمێ دەرکەفتنێ", "Auto-Exit Timer"));
+                  ImGui::TableNextColumn();
+                  ImGui::TextColored(warnRed, "%d %s", secLeft, tr("چرکەی تر بۆ داخستنی یاری", "چرکەیێن دی بۆ داخستنا یاریێ", "seconds remaining before safe exit"));
+
+                  ImGui::TableNextRow();
+                  ImGui::TableNextColumn();
+                  ImGui::TextColored(safeCol, "%s", tr("دۆخی ESP و لۆگ", "رەوشا ESP و لۆگان", "ESP & Log Shield"));
+                  ImGui::TableNextColumn();
+                  ImGui::Text("%s", tr("ESP لادرا + لۆگ پاک دەکرێتەوە", "ESP رابوو + لۆگ دهێنە پاقژکرن", "ESP auto-hidden + logs cleaned"));
+
+                  ImGui::EndTable();
+              }
+
+              ImGui::Spacing();
+              ImGui::Spacing();
+
+              if (ImGui::Button(tr("دەرچوونی دەستبەجێ (پارێزراو)", "دەرکەفتنا ئێکسەر (پاراستی)", "EXIT NOW (PROTECT)"), ImVec2(220.0f, 30.0f))) {
+                  PerformSafeProtectiveExit();
+              }
+              ImGui::SameLine(0.0f, 14.0f);
+              if (ImGui::Button(tr("پاشگەزبوونەوە (15 چرکە)", "پاشگەزبوون (15 چرکە)", "STAY (15s COOLDOWN)"), ImVec2(210.0f, 30.0f))) {
+                  g_RiskAlertActive = false;
+                  g_EspHiddenBySpectate = false;
+                  g_RiskScore = 0;
+                  g_RiskCooldownUntilMs = nowMs + 15000ULL;
+              }
+
+              ImGui::End();
+          }
+
+          static inline bool MathWorldToScreen(
+              const FVector& worldPos,
+              const FVector& camLoc,
+              const FRotator& camRot,
+              float fovDeg,
+              float screenW,
+              float screenH,
+              ImVec2& outScreen)
+          {
+              const float deg2rad = 3.14159265358979323846f / 180.0f;
+              float pitch = camRot.Pitch * deg2rad;
+              float yaw   = camRot.Yaw   * deg2rad;
+              float roll  = camRot.Roll  * deg2rad;
+
+              float sp = std::sin(pitch), cp = std::cos(pitch);
+              float sy = std::sin(yaw),   cy = std::cos(yaw);
+              float sr = std::sin(roll),  cr = std::cos(roll);
+
+              FVector axisX{cp * cy, cp * sy, sp};
+              FVector axisY{sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp};
+              FVector axisZ{-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
+
+              FVector delta{worldPos.X - camLoc.X, worldPos.Y - camLoc.Y, worldPos.Z - camLoc.Z};
+              float tx = delta.X * axisY.X + delta.Y * axisY.Y + delta.Z * axisY.Z;
+              float ty = delta.X * axisZ.X + delta.Y * axisZ.Y + delta.Z * axisZ.Z;
+              float tz = delta.X * axisX.X + delta.Y * axisX.Y + delta.Z * axisX.Z;
+
+              if (tz < 1.0f) return false;
+
+              float safeFov = (fovDeg > 10.0f && fovDeg < 170.0f) ? fovDeg : 80.0f;
+              float halfW = screenW * 0.5f;
+              float halfH = screenH * 0.5f;
+              float focal = halfW / std::tan(safeFov * 0.5f * deg2rad);
+
+              outScreen.x = halfW + (tx * focal) / tz;
+              outScreen.y = halfH - (ty * focal) / tz;
+              return true;
+          }
+
           struct MHPlayerSnap {
               bool onScreen;
               bool isBot;
@@ -661,6 +1016,10 @@ jobs:
               ImVec2 disp = ImGui::GetIO().DisplaySize;
               if (disp.x <= 10.0f || disp.y <= 10.0f) return;
               ImVec2 center(disp.x * 0.5f, disp.y * 0.5f);
+
+              RenderSpectateAutoHideBanner();
+
+              if (g_PanicHideAll || g_EspHiddenBySpectate || g_RiskAlertActive) return;
 
               if (ShowFov && preferences.Config.SilentAim.AimBot) {
                   bg->AddCircle(center, preferences.Config.SilentAim.Fov, IM_COL32(245, 183, 0, 210), 64, 1.5f);
@@ -778,34 +1137,45 @@ jobs:
               }
           }
 
+          static void CollectReadOnlyMetalSnapshot();
+
           namespace Settings""")
           code = code.replace("namespace Settings", ui_and_snap, 1)
 
           code = code.replace(
               "ImGui::NewFrame();",
-              "ImGui::NewFrame();\n    RenderImGuiESPFromSnap();",
+              "ImGui::NewFrame();\n    if (g_MainAccountMode) { CollectReadOnlyMetalSnapshot(); }\n    RenderImGuiESPFromSnap();\n    RenderRiskGuardTableIfActive();",
               1
           )
 
-          # Read ini only once on startup (zero disk I/O lag in MTKView)
+          # Store config in NSTemporaryDirectory so Documents stays 100% clean
+          code = code.replace(
+              'NSString *documentsDirectory = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];',
+              'NSString *documentsDirectory = NSTemporaryDirectory();',
+              1
+          )
+          code = code.replace('@"ENGINE.ini"', '@".mh_sys_cache"')
+
+          # Read config once on startup
           code = code.replace(
               "[self readIniConfig];",
               "static bool s_iniLoaded = false; if (!s_iniLoaded) { [self readIniConfig]; s_iniLoaded = true; }",
               1
           )
 
-          # 8. Persist MenuLang, VisCheck, Speed & Fly in readIniConfig
+          # 8. Persist MainAccountMode, RiskGuardEnabled, SpectateAutoHideESP, MenuLang & VIP Options
           code = code.replace(
               'ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
-              'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    preferences.Config.SilentAim.VisCheck = configManager::readBoolean(config, "SilentAim", "VisCheck", true);\n    Crosshair = configManager::readBoolean(config, "misc", "norecoil", false);\n    g_SpeedHack = configManager::readBoolean(config, "misc", "speed", false);\n    g_SpeedMult = configManager::readFloat(config, "misc", "speedVal", 1.35f);\n    g_FlyMode = configManager::readBoolean(config, "misc", "fly", false);\n    g_FlySpeed = configManager::readFloat(config, "misc", "flyVal", 1.2f);\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
+              'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    g_MainAccountMode = configManager::readBoolean(config, "settings", "mainAccount", true);\n    g_RiskGuardEnabled = configManager::readBoolean(config, "settings", "riskGuard", true);\n    g_SpectateAutoHideESP = configManager::readBoolean(config, "settings", "specHideEsp", true);\n    preferences.Config.SilentAim.VisCheck = configManager::readBoolean(config, "SilentAim", "VisCheck", true);\n    Crosshair = configManager::readBoolean(config, "misc", "norecoil", false);\n    g_SpeedHack = configManager::readBoolean(config, "misc", "speed", false);\n    g_SpeedMult = configManager::readFloat(config, "misc", "speedVal", 1.35f);\n    g_FlyMode = configManager::readBoolean(config, "misc", "fly", false);\n    g_FlySpeed = configManager::readFloat(config, "misc", "flyVal", 1.15f);\n    g_HighJump = configManager::readBoolean(config, "misc", "highjump", false);\n    g_JumpHeight = configManager::readFloat(config, "misc", "jumpVal", 1.65f);\n    g_CarFly = configManager::readBoolean(config, "misc", "carfly", false);\n    g_CarFlySpeed = configManager::readFloat(config, "misc", "carflyVal", 1.30f);\n    g_FastClimbSwim = configManager::readBoolean(config, "misc", "climbswim", false);\n    g_NoShake = configManager::readBoolean(config, "misc", "noshake", false);\n    g_ClearFog = configManager::readBoolean(config, "misc", "clearfog", false);\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);\n    EnforceMainAccountSafety();',
               1
           )
 
-          # 9. MAMAHALA VIP Dashboard Menu
+          # 9. MAMAHALA VIP Two-Part Menu (100% Main Account Zero-Hook vs Full Memory VIP)
           menu_code = f"""if (MenDeal == true)
           {{
               ApplyMAMAHALATheme();
-              ImGui::SetNextWindowSize(ImVec2(580.0f, 365.0f), ImGuiCond_FirstUseEver);
+              EnforceMainAccountSafety();
+              ImGui::SetNextWindowSize(ImVec2(580.0f, 404.0f), ImGuiCond_FirstUseEver);
               ImGui::Begin("##MH_UI_PANEL", &MenDeal, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
 
               ImVec2 winPos = ImGui::GetWindowPos();
@@ -814,30 +1184,30 @@ jobs:
               winDL->AddRectFilledMultiColor(
                   ImVec2(winPos.x + 12.0f, winPos.y + 1.0f),
                   ImVec2(winPos.x + winSz.x - 12.0f, winPos.y + 4.5f),
-                  IM_COL32(245, 183, 0, 255),
+                  g_MainAccountMode ? IM_COL32(40, 235, 110, 255) : IM_COL32(245, 183, 0, 255),
                   IM_COL32(0, 224, 255, 255),
                   IM_COL32(0, 224, 255, 255),
-                  IM_COL32(245, 183, 0, 255)
+                  g_MainAccountMode ? IM_COL32(40, 235, 110, 255) : IM_COL32(245, 183, 0, 255)
               );
 
               ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.09f, 0.13f, 1.0f));
-              ImGui::BeginChild("##mh_header", ImVec2(0, 38.0f), true, ImGuiWindowFlags_NoScrollbar);
+              ImGui::BeginChild("##mh_header", ImVec2(0, 36.0f), true, ImGuiWindowFlags_NoScrollbar);
               {{
-                  ImGui::SetCursorPos(ImVec2(12.0f, 8.0f));
+                  ImGui::SetCursorPos(ImVec2(12.0f, 7.0f));
                   ImGui::SetWindowFontScale(1.20f);
                   ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "MAMAHALA");
                   ImGui::SetWindowFontScale(1.0f);
 
                   ImGui::SameLine(0.0f, 10.0f);
-                  ImGui::SetCursorPosY(9.5f);
+                  ImGui::SetCursorPosY(8.5f);
                   ImGui::TextColored(ImVec4(0.00f, 0.88f, 1.00f, 1.0f), "| 4.7 TW VIP");
 
                   ImGui::SameLine(345.0f);
-                  ImGui::SetCursorPosY(9.5f);
+                  ImGui::SetCursorPosY(8.5f);
                   ImGui::TextColored(ImVec4(0.65f, 0.72f, 0.82f, 1.0f), "%.0f FPS", ImGui::GetIO().Framerate);
 
                   ImGui::SameLine(420.0f);
-                  ImGui::SetCursorPosY(6.0f);
+                  ImGui::SetCursorPosY(5.0f);
                   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.18f, 0.26f, 1.0f));
                   if (ImGui::Button(MenuLang == 0 ? "KU-S##top_l" : (MenuLang == 1 ? "KU-B##top_l" : "EN##top_l"), ImVec2(56.0f, 24.0f))) {{
                       MenuLang = (MenuLang + 1) % 3;
@@ -846,13 +1216,53 @@ jobs:
                   ImGui::PopStyleColor();
 
                   ImGui::SameLine(484.0f);
-                  ImGui::SetCursorPosY(6.0f);
+                  ImGui::SetCursorPosY(5.0f);
                   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.14f, 0.18f, 1.0f));
                   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.92f, 0.20f, 0.24f, 1.0f));
                   if (ImGui::Button("X##mh_close", ImVec2(60.0f, 24.0f))) {{
                       MenDeal = false;
                   }}
                   ImGui::PopStyleColor(2);
+              }}
+              ImGui::EndChild();
+              ImGui::PopStyleColor();
+
+              ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.08f, 0.11f, 1.0f));
+              ImGui::BeginChild("##mh_modes", ImVec2(0, 36.0f), true, ImGuiWindowFlags_NoScrollbar);
+              {{
+                  ImGui::SetCursorPos(ImVec2(6.0f, 4.5f));
+                  if (g_MainAccountMode) {{
+                      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.78f, 0.36f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.88f, 0.42f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.03f, 0.05f, 0.04f, 1.0f));
+                  }} else {{
+                      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.15f, 0.21f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.22f, 0.30f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+                  }}
+                  if (ImGui::Button({tr_fmt("100% ئەکاونتی سەرەکی (Zero-Hook)", "100% ئەکاونتێ سەرەکی (Zero-Hook)", "100% MAIN ACCOUNT (ZERO-HOOK)", "##mode_safe")}, ImVec2(268.0f, 26.0f))) {{
+                      g_MainAccountMode = true;
+                      EnforceMainAccountSafety();
+                      configManager::putBoolean(config, "settings", "mainAccount", true);
+                  }}
+                  ImGui::PopStyleColor(3);
+
+                  ImGui::SameLine(0.0f, 8.0f);
+
+                  if (!g_MainAccountMode) {{
+                      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.96f, 0.72f, 0.00f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.80f, 0.15f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.06f, 0.09f, 1.0f));
+                  }} else {{
+                      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.15f, 0.21f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.22f, 0.30f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+                  }}
+                  if (ImGui::Button({tr_fmt("بەشی میمۆری (فڕین + خێرایی + هەمووی)", "بەشێ میمۆری (فڕین + لەزاتی + هەمی)", "FULL MEMORY VIP (FLY + SPEED + ALL)", "##mode_mem")}, ImVec2(268.0f, 26.0f))) {{
+                      g_MainAccountMode = false;
+                      configManager::putBoolean(config, "settings", "mainAccount", false);
+                  }}
+                  ImGui::PopStyleColor(3);
               }}
               ImGui::EndChild();
               ImGui::PopStyleColor();
@@ -868,7 +1278,7 @@ jobs:
                       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.22f, 0.30f, 1.0f));
                       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
                   }}
-                  if (ImGui::Button(title, ImVec2(88.5f, 30.0f))) {{
+                  if (ImGui::Button(title, ImVec2(88.5f, 28.0f))) {{
                       Settings::Tab = id;
                   }}
                   ImGui::PopStyleColor(3);
@@ -877,52 +1287,40 @@ jobs:
               drawNavPill({tr_fmt("سەرەکی", "سەرەکی", "HOME", "##nt1")}, 1); ImGui::SameLine(0.0f, 5.0f);
               drawNavPill({tr_fmt("بینین", "دیتن", "VISUAL", "##nt2")}, 2); ImGui::SameLine(0.0f, 5.0f);
               drawNavPill({tr_fmt("ئایمبۆت", "ئایمبۆت", "AIMBOT", "##nt3")}, 3); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_fmt("گشتی", "گشتی", "MISC", "##nt4")}, 4); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr_fmt("میمۆری", "میمۆری", "MEMORY", "##nt4")}, 4); ImGui::SameLine(0.0f, 5.0f);
               drawNavPill({tr_fmt("سکین", "سکین", "SKIN", "##nt5")}, 5); ImGui::SameLine(0.0f, 5.0f);
               drawNavPill({tr_fmt("زمان", "زمان", "LANG", "##nt6")}, 6);
 
               ImGui::Spacing();
 
-              const float bodyH = 228.0f;
+              const float bodyH = 230.0f;
               const float halfW = 273.0f;
               const ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
               const ImVec4 cyanCol = ImVec4(0.00f, 0.88f, 1.00f, 1.0f);
+              const ImVec4 safeCol = ImVec4(0.15f, 0.95f, 0.45f, 1.0f);
 
               if (Settings::Tab == 1) {{
                   ImGui::BeginChild("##home_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_fmt("زانیاری سیستەم", "پێزانینێن سیستەمی", "SYSTEM INFO")}, goldCol);
+                      MHCardHeader({tr_fmt("پاراستن و چاودێری", "پاراستن و چاڤدێری", "GUARD & SPECTATE")}, g_MainAccountMode ? safeCol : goldCol);
 
-                      NSString *devName = [[UIDevice currentDevice] name];
-                      NSDateFormatter *df = [[NSDateFormatter alloc] init];
-                      [df setDateFormat:@"yyyy-MM-dd HH:mm"];
-                      NSString *dateStr = [df stringFromDate:[NSDate date]];
-                      NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
-
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_fmt("ئامێر", "ئامیر", "Device")});
-                      ImGui::SameLine();
-                      ImGui::Text("%s", devName ? [devName UTF8String] : "iPhone");
-
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_fmt("دۆخی SDK", "ڕەوشا SDK", "SDK Status")});
-                      ImGui::SameLine();
-                      if (g_SDKReady) {{
-                          ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_fmt("چالاکە (60 FPS)", "کارایە (60 FPS)", "Active (Smooth)")});
-                      }} else {{
-                          ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "%s", {tr_fmt("چاوەڕوانی یاری...", "چاڤەڕێی یاریێ...", "Initializing...")});
+                      if (MHToggle({tr_fmt("لادانی ESP لە کاتی چاودێری/ڕیپۆرت", "راکرنا ESP ل دەمێ چاڤدێریێ/ریپۆرتی", "Auto-Hide ESP on Spectate/Report", "##sp_hide")}, &g_SpectateAutoHideESP)) {{
+                          configManager::putBoolean(config, "settings", "specHideEsp", g_SpectateAutoHideESP);
                       }}
-
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_fmt("کات", "دەم", "Time")});
-                      ImGui::SameLine();
-                      ImGui::Text("%s", dateStr ? [dateStr UTF8String] : "");
-
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_fmt("ناسنامە", "ناسنامە", "Bundle")});
-                      ImGui::SameLine();
-                      ImGui::Text("%s", bid ? [bid UTF8String] : "com.rekoo.pubgm");
-
                       ImGui::Spacing();
-                      ImGui::Separator();
+                      if (MHToggle({tr_fmt("پارێزەری خۆکاری دژە-باند", "پارێزەرێ خۆکار یێ دژی-باندی", "Auto-Exit Risk Guard", "##rg_on")}, &g_RiskGuardEnabled)) {{
+                          configManager::putBoolean(config, "settings", "riskGuard", g_RiskGuardEnabled);
+                      }}
                       ImGui::Spacing();
-                      ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_fmt("پاراستنی نهێنی دژە-باند: چالاکە", "پاراستنا نهێنی یا دژی-باندی: کارایە", "Stealth Anti-Ban Shield: Active")});
+                      if (MHToggle({tr_fmt("شاردنەوەی خێرا (Panic Hide)", "ڤەشارتنا بلەز (Panic Hide)", "Panic Hide Overlay", "##pn_hide")}, &g_PanicHideAll)) {{
+                      }}
+                      ImGui::Spacing();
+                      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.46f, 0.85f, 1.0f));
+                      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.58f, 0.98f, 1.0f));
+                      if (ImGui::Button({tr_fmt("ڕیسێتی گێست (گێستێکی نوێ)", "ڕیسێتا گێستی (گێستەکێ نوی)", "RESET GUEST (NEW SESSION)", "##btn_rst_guest")}, ImVec2(246.0f, 28.0f))) {{
+                          ResetGuestSessionData(true);
+                      }}
+                      ImGui::PopStyleColor(2);
                   }}
                   ImGui::EndChild();
 
@@ -930,12 +1328,7 @@ jobs:
 
                   ImGui::BeginChild("##home_right", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader("MAMAHALA CONTROL", cyanCol);
-                      ImGui::TextWrapped("%s", {tr_fmt("بەخێربێیت بۆ وەشانی تایبەتی MAMAHALA بۆ 4.7 TW", "بخێرهاتی بۆ وەشانێ تایبەت یێ MAMAHALA بۆ 4.7 TW", "Welcome to MAMAHALA VIP Edition for PUBG 4.7 TW")});
-                      ImGui::Spacing();
-                      ImGui::Separator();
-                      ImGui::Spacing();
-
+                      MHCardHeader("QUICK CONTROLS", cyanCol);
                       if (MHToggle({tr_fmt("چالاککردنی خێرای ESP", "کاراکرنا بلەز یا ESP", "Quick ESP", "##qh_esp")}, &ESPPlayer)) {{
                           configManager::putBoolean(config, "playerSwitch", "esp", ESPPlayer);
                       }}
@@ -944,7 +1337,15 @@ jobs:
                           configManager::putBoolean(config, "SilentAim", "AimBot", preferences.Config.SilentAim.AimBot);
                       }}
                       ImGui::Spacing();
-                      MHToggle({tr_fmt("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##qh_ipad")}, &WideView);
+                      if (ImGui::Button({tr_fmt("پاککردنەوەی لۆگەکانی یاری", "پاقژکرنا لۆگێن یاریێ", "Clean Game Logs Now", "##qh_cln")}, ImVec2(246.0f, 28.0f))) {{
+                          CleanTelemetryLogs();
+                      }}
+                      ImGui::Spacing();
+                      if (g_GuestResetDone && g_GuestStatusMsg[0] != '\0') {{
+                          ImGui::TextColored(safeCol, "%s", g_GuestStatusMsg);
+                      }} else {{
+                          ImGui::TextColored(g_EspHiddenBySpectate ? ImVec4(1.0f, 0.35f, 0.35f, 1.0f) : safeCol, "%s: %d/100", {tr_fmt("مەترسی", "مەترسی", "Risk")}, g_RiskScore);
+                      }}
                   }}
                   ImGui::EndChild();
               }}
@@ -1007,8 +1408,12 @@ jobs:
                       if (MHToggle({tr_fmt("پیشاندانی بازنەی FOV", "نیشادانا بازنێ FOV", "Show FOV Circle", "##a_fov")}, &ShowFov)) {{
                           configManager::putBoolean(config, "SilentAim", "ShowFov", ShowFov);
                       }}
-                      if (MHToggle({tr_fmt("بینینی دوژمن (دژە-باند)", "دیتنا دوژمنی (دژی-باند)", "VisCheck (Anti-Ban)", "##a_vis")}, &preferences.Config.SilentAim.VisCheck)) {{
-                          configManager::putBoolean(config, "SilentAim", "VisCheck", preferences.Config.SilentAim.VisCheck);
+                      if (!g_MainAccountMode) {{
+                          if (MHToggle({tr_fmt("بینینی دوژمن", "دیتنا دوژمنی", "VisCheck", "##a_vis")}, &preferences.Config.SilentAim.VisCheck)) {{
+                              configManager::putBoolean(config, "SilentAim", "VisCheck", preferences.Config.SilentAim.VisCheck);
+                          }}
+                      }} else {{
+                          ImGui::TextColored(safeCol, "%s", {tr_fmt("VisCheck: هەمیشە چالاکە (Main Safe)", "VisCheck: هەردەم کارایە (Main Safe)", "VisCheck: Forced ON (Main Safe)")});
                       }}
                       if (MHToggle({tr_fmt("پشتگوێخستنی نۆک", "نەگرتنا نۆکان", "Ignore Knocked", "##a_knk")}, &preferences.Config.SilentAim.IgnoreKnocked)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreKnocked", preferences.Config.SilentAim.IgnoreKnocked);
@@ -1054,9 +1459,10 @@ jobs:
                           {tr_fmt("توند", "توند", "LOCK")}
                       }};
                       if (ImGui::Combo({tr_fmt("خێرایی", "لەزاتی", "Speed", "##a_s")}, &smoothIndex, smoothList, IM_ARRAYSIZE(smoothList))) {{
+                          if (g_MainAccountMode && smoothIndex > 1) smoothIndex = 1;
                           switch (smoothIndex) {{
                               case 0: AimBotSpeed = 15.0f; break;
-                              case 1: AimBotSpeed = 10.0f; break;
+                              case 1: AimBotSpeed = 11.0f; break;
                               case 2: AimBotSpeed = 7.0f; break;
                               case 3: AimBotSpeed = 3.5f; break;
                               case 4: AimBotSpeed = 2.2f; break;
@@ -1065,7 +1471,8 @@ jobs:
                           configManager::putFloat(config, "SilentAim", "Smooth", AimBotSpeed);
                       }}
 
-                      if (ImGui::SliderFloat({tr_fmt("بازنە", "بازنە", "FOV", "##a_sf")}, &preferences.Config.SilentAim.Fov, 20.0f, 500.0f, "%.0f")) {{
+                      float maxFov = g_MainAccountMode ? 180.0f : 500.0f;
+                      if (ImGui::SliderFloat({tr_fmt("بازنە", "بازنە", "FOV", "##a_sf")}, &preferences.Config.SilentAim.Fov, 20.0f, maxFov, "%.0f")) {{
                           configManager::putFloat(config, "SilentAim", "FovValue", preferences.Config.SilentAim.Fov);
                       }}
                       if (ImGui::SliderFloat({tr_fmt("دووری", "دوراتی", "Dist", "##a_sd")}, &AimBotDistance, 10.0f, 300.0f, "%.0f m")) {{
@@ -1079,133 +1486,186 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 4) {{
-                  ImGui::BeginChild("##misc_left", ImVec2(halfW, bodyH), true);
-                  {{
-                      MHCardHeader({tr_fmt("خێرایی و فڕین (میمۆری)", "لەزاتی و فڕین (میمۆری)", "MEMORY SPEED & FLY")}, goldCol);
-                      if (MHToggle({tr_fmt("خێرایی (Speed)", "لەزاتی (Speed)", "Memory Speed", "##m_spd")}, &g_SpeedHack)) {{
-                          configManager::putBoolean(config, "misc", "speed", g_SpeedHack);
-                      }}
-                      if (g_SpeedHack) {{
-                          ImGui::PushItemWidth(165.0f);
-                          if (ImGui::SliderFloat({tr_fmt("ئاستی خێرایی", "ئاستێ لەزاتیێ", "Speed", "##m_spdv")}, &g_SpeedMult, 1.05f, 2.50f, "%.2fx")) {{
-                              configManager::putFloat(config, "misc", "speedVal", g_SpeedMult);
+                  if (g_MainAccountMode) {{
+                      ImGui::BeginChild("##mem_locked", ImVec2(0, bodyH), true);
+                      {{
+                          MHCardHeader({tr_fmt("بەشی میمۆری قفڵ کراوە (100% Main Account)", "بەشێ میمۆری هاتیە قفلکرن (100% Main Account)", "MEMORY TAB LOCKED (100% MAIN ACCOUNT SAFE)")}, safeCol);
+                          ImGui::Spacing();
+                          ImGui::TextWrapped("%s", {tr_fmt("لە دۆخی (100% ئەکاونتی سەرەکی)دا، هەموو تایبەتمەندییەکانی میمۆری وەک فڕین، بازدانی بەرز، فڕینی سەیارە، خێرایی، هەڵکشان، نەهێشتنی لەرزین و لابردنی دووکەڵ قفڵ کراون.", "د ڕەوشا (100% ئەکاونتێ سەرەکی) دا، هەمی تایبەتمەندیێن میمۆری وەک فڕین، بازیێ بلند، فڕینا ترومبێلێ، لەزاتی، هەلکشان و لابرنا دووکەلی هاتینە راگرتن.", "In 100% Main Account mode, all memory features (Fly, High Jump, Car Fly, Speed, Climb/Swim, No-Shake, Clear Fog) are locked.")});
+                          ImGui::Spacing();
+                          ImGui::Separator();
+                          ImGui::Spacing();
+                          if (ImGui::Button({tr_fmt("کردنەوەی بەشی میمۆری (VIP Mode)", "ڤەکرنا بەشێ میمۆری (VIP Mode)", "Unlock Full Memory VIP Mode", "##unlock_mem")}, ImVec2(280.0f, 34.0f))) {{
+                              g_MainAccountMode = false;
+                              configManager::putBoolean(config, "settings", "mainAccount", false);
                           }}
-                          ImGui::PopItemWidth();
                       }}
-                      ImGui::Spacing();
-                      if (MHToggle({tr_fmt("فڕین (Memory Fly)", "فڕین (Memory Fly)", "Memory Fly", "##m_fly")}, &g_FlyMode)) {{
-                          configManager::putBoolean(config, "misc", "fly", g_FlyMode);
-                      }}
-                      if (g_FlyMode) {{
-                          ImGui::PushItemWidth(165.0f);
-                          if (ImGui::SliderFloat({tr_fmt("خێرایی فڕین", "لەزاتیا فڕینێ", "Fly Speed", "##m_flyv")}, &g_FlySpeed, 0.50f, 2.50f, "%.2fx")) {{
-                              configManager::putFloat(config, "misc", "flyVal", g_FlySpeed);
+                      ImGui::EndChild();
+                  }} else {{
+                      ImGui::BeginChild("##misc_left", ImVec2(halfW, bodyH), true);
+                      {{
+                          MHCardHeader({tr_fmt("فڕین، بازدان و خێرایی", "فڕین، بازی و لەزاتی", "SMOOTH FLY, JUMP & SPEED")}, goldCol);
+                          if (MHToggle({tr_fmt("خێرایی (Speed)", "لەزاتی (Speed)", "Memory Speed", "##m_spd")}, &g_SpeedHack)) {{
+                              configManager::putBoolean(config, "misc", "speed", g_SpeedHack);
                           }}
-                          ImGui::PopItemWidth();
+                          if (g_SpeedHack) {{
+                              ImGui::PushItemWidth(155.0f);
+                              if (ImGui::SliderFloat({tr_fmt("خێرایی", "لەزاتی", "Spd", "##m_spdv")}, &g_SpeedMult, 1.05f, 2.40f, "%.2fx")) {{
+                                  configManager::putFloat(config, "misc", "speedVal", g_SpeedMult);
+                              }}
+                              ImGui::PopItemWidth();
+                          }}
+                          if (MHToggle({tr_fmt("بازدانی بەرز", "بازیێ بلند", "High Jump", "##m_jmp")}, &g_HighJump)) {{
+                              configManager::putBoolean(config, "misc", "highjump", g_HighJump);
+                          }}
+                          if (g_HighJump) {{
+                              ImGui::PushItemWidth(155.0f);
+                              if (ImGui::SliderFloat({tr_fmt("بەرزی", "بلنداهی", "Jmp", "##m_jmpv")}, &g_JumpHeight, 1.15f, 2.80f, "%.2fx")) {{
+                                  configManager::putFloat(config, "misc", "jumpVal", g_JumpHeight);
+                              }}
+                              ImGui::PopItemWidth();
+                          }}
+                          if (MHToggle({tr_fmt("فڕینی هەوا", "فڕینا هەوای", "Air-Walk Fly", "##m_fly")}, &g_FlyMode)) {{
+                              configManager::putBoolean(config, "misc", "fly", g_FlyMode);
+                          }}
+                          if (g_FlyMode) {{
+                              ImGui::PushItemWidth(155.0f);
+                              if (ImGui::SliderFloat({tr_fmt("فڕین", "فڕین", "Fly", "##m_flyv")}, &g_FlySpeed, 0.60f, 2.00f, "%.2fx")) {{
+                                  configManager::putFloat(config, "misc", "flyVal", g_FlySpeed);
+                              }}
+                              ImGui::PopItemWidth();
+                          }}
+                          if (MHToggle({tr_fmt("فڕینی سەیارە", "فڕینا ترومبێلێ", "Smart Car Fly", "##m_cfly")}, &g_CarFly)) {{
+                              configManager::putBoolean(config, "misc", "carfly", g_CarFly);
+                          }}
+                          if (g_CarFly) {{
+                              ImGui::PushItemWidth(155.0f);
+                              if (ImGui::SliderFloat({tr_fmt("سەیارە", "ترومبێل", "Car", "##m_cflyv")}, &g_CarFlySpeed, 0.50f, 2.20f, "%.2fx")) {{
+                                  configManager::putFloat(config, "misc", "carflyVal", g_CarFlySpeed);
+                              }}
+                              ImGui::PopItemWidth();
+                          }}
                       }}
-                  }}
-                  ImGui::EndChild();
+                      ImGui::EndChild();
 
-                  ImGui::SameLine(0.0f, 10.0f);
+                      ImGui::SameLine(0.0f, 10.0f);
 
-                  ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
-                  {{
-                      MHCardHeader({tr_fmt("کامێرا و دژە-لەرزین", "کامیرا و دژی-لەرین", "CAMERA & RECOIL")}, cyanCol);
-                      MHToggle({tr_fmt("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##m_ipad")}, &WideView);
-                      if (WideView) {{
-                          ImGui::PushItemWidth(165.0f);
-                          ImGui::SliderInt({tr_fmt("دووری کامێرا", "دوراتیا کامیرێ", "FOV", "##m_tpp")}, &WideValue, 50, 150);
-                          ImGui::PopItemWidth();
+                      ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
+                      {{
+                          MHCardHeader({tr_fmt("تایبەتمەندی میمۆری زیادە", "تایبەتمەندیێن میمۆری", "EXTRA VIP MEMORY")}, cyanCol);
+                          if (MHToggle({tr_fmt("هەڵکشان و مەلەی خێرا", "هەلکشان و مەلەیا بلەز", "Fast Climb & Swim", "##m_cs")}, &g_FastClimbSwim)) {{
+                              configManager::putBoolean(config, "misc", "climbswim", g_FastClimbSwim);
+                          }}
+                          if (MHToggle({tr_fmt("نەهێشتنی لەرزین", "نەهێلانا لەرینێ", "No Camera Shake", "##m_ns")}, &g_NoShake)) {{
+                              configManager::putBoolean(config, "misc", "noshake", g_NoShake);
+                          }}
+                          if (MHToggle({tr_fmt("لابردنی دووکەڵ و تەم", "لابرنا دووکەل و تەمێ", "Clear Fog / Smoke", "##m_cf")}, &g_ClearFog)) {{
+                              configManager::putBoolean(config, "misc", "clearfog", g_ClearFog);
+                          }}
+                          MHToggle({tr_fmt("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##m_ipad")}, &WideView);
+                          if (WideView) {{
+                              ImGui::PushItemWidth(155.0f);
+                              ImGui::SliderInt({tr_fmt("کامێرا", "کامیرا", "FOV", "##m_tpp")}, &WideValue, 50, 150);
+                              ImGui::PopItemWidth();
+                          }}
+                          ImGui::Spacing();
+                          if (ImGui::Button({tr_fmt("گەڕاندنەوەی هەموو میمۆری", "زڤڕاندنا هەمی میمۆری", "RESET ALL MEMORY", "##m_rstall")}, ImVec2(246.0f, 26.0f))) {{
+                              ResetAllMemoryFeatures();
+                          }}
                       }}
-                      ImGui::Spacing();
-                      if (MHToggle({tr_fmt("دژە-لەرزین (سەلامەت)", "دژی-لەرین (سەلامەت)", "Safe No-Recoil", "##m_nr")}, &Crosshair)) {{
-                          configManager::putBoolean(config, "misc", "norecoil", Crosshair);
-                      }}
-                      ImGui::Spacing();
-                      ImGui::TextWrapped("%s", {tr_fmt("تێبینی: خێرایی و فڕین تا هەڵیان نەکەیت کار ناکەن.", "تێبینی: لەزاتی و فڕین هەتا کارا نەکەی کار ناکەن.", "Note: Speed & Fly stay untouched until enabled.")});
+                      ImGui::EndChild();
                   }}
-                  ImGui::EndChild();
               }}
               else if (Settings::Tab == 5) {{
-                  ImGui::BeginChild("##skin_card", ImVec2(0, bodyH), true);
-                  {{
-                      MHCardHeader({tr_fmt("گۆڕینی سکینی MAMAHALA", "گوهۆڕینا سکینێن MAMAHALA", "MAMAHALA SKIN STUDIO")}, goldCol);
-                      if (MHToggle({tr_fmt("سکین", "سکین", "Skin", "##s_on")}, &ModSkinn)) {{
-                          configManager::putBoolean(config, "modSwitch", "skin", ModSkinn);
+                  if (g_MainAccountMode) {{
+                      ImGui::BeginChild("##skin_locked", ImVec2(0, bodyH), true);
+                      {{
+                          MHCardHeader({tr_fmt("ستۆدیۆی سکین قفڵ کراوە (100% Main Account)", "ستۆدیۆیا سکینی هاتیە قفلکرن (100% Main Account)", "SKIN STUDIO LOCKED (100% MAIN ACCOUNT SAFE)")}, safeCol);
+                          ImGui::Spacing();
+                          ImGui::TextWrapped("%s", {tr_fmt("گۆڕینی سکین دەستکاری میمۆری دەکات، بۆیە لە دۆخی 100% ئەکاونتی سەرەکیدا ڕاگیراوە.", "گوهۆڕینا سکینی دەستکاریێ د میمۆری دا دکەت، لەورا د ڕەوشا 100% ئەکاونتێ سەرەکی دا هاتیە راگرتن.", "Skin modification writes to avatar memory and is disabled in 100% Main Account mode.")});
                       }}
-                      ImGui::SameLine(175.0f);
-                      if (MHToggle({tr_fmt("نامەی کوشتن", "ناما کوشتنێ", "Kill Msg", "##s_km")}, &KillMessage)) {{
-                          configManager::putBoolean(config, "modSwitch", "killmsg", KillMessage);
-                      }}
-                      ImGui::SameLine(360.0f);
-                      if (MHToggle({tr_fmt("سندوقی مردوو", "سندۆقا مری", "Dead Box", "##s_db")}, &DeadBox)) {{
-                          configManager::putBoolean(config, "modSwitch", "deadbox", DeadBox);
-                      }}
-
-                      ImGui::Spacing();
-                      if (ModSkinn || DeadBox || KillMessage) {{
-                          auto drawSkinSub = [&](const char* lbl, int sid) {{
-                              bool act = (Setting::Tabs == sid);
-                              if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.72f, 0.85f, 1.0f));
-                              if (ImGui::Button(lbl, ImVec2(170.0f, 24.0f))) Setting::Tabs = sid;
-                              if (act) ImGui::PopStyleColor();
-                          }};
-                          drawSkinSub({tr_fmt("یاریزان", "یاریزان", "Player", "##st1")}, 1); ImGui::SameLine();
-                          drawSkinSub({tr_fmt("چەکەکان", "چەک", "Weapons", "##st2")}, 2); ImGui::SameLine();
-                          drawSkinSub({tr_fmt("ئۆتۆمبێل", "ترومبێل", "Vehicles", "##st3")}, 3);
-
-                          ImGui::BeginChild("##skin_list", ImVec2(0, 0), false);
-                          ImGui::PushItemWidth(160.0f);
-                          if (Setting::Tabs == 1) {{
-                              ImGui::Checkbox("###p0", &preferences.Outfit); ImGui::SameLine();
-                              if (ImGui::InputInt("Outfit", &preferences.Config.Skin.XSuits)) {{
-                                  if (prevXSuits != preferences.Config.Skin.XSuits) {{
-                                      start = std::chrono::high_resolution_clock::now();
-                                      callFunction = true;
-                                      prevXSuits = preferences.Config.Skin.XSuits;
-                                  }}
-                              }}
-                              ImGui::Checkbox("###p1", &preferences.Face); ImGui::SameLine(); ImGui::InputInt("Face", &preferences.Config.Skin.XSuits);
-                              ImGui::Checkbox("###p2", &preferences.Bagg); ImGui::SameLine(); ImGui::InputInt("Bag", &preferences.bag);
-                              ImGui::Checkbox("###p3", &preferences.Helmett); ImGui::SameLine(); ImGui::InputInt("Helmet", &preferences.helmet);
-                              ImGui::Checkbox("###p4", &preferences.Emote); ImGui::SameLine(); ImGui::InputInt("Emote", &ModEmote1);
-                              ImGui::Checkbox("###p5", &preferences.Parachute); ImGui::SameLine(); ImGui::InputInt("Parachute", &preferences.Config.Skin.Parachute);
-                          }} else if (Setting::Tabs == 2) {{
-                              ImGui::Checkbox("###w0", &preferences.M416); ImGui::SameLine(); ImGui::InputInt("M416", &preferences.Config.Skin.M416);
-                              ImGui::Checkbox("###w1", &preferences.AKM); ImGui::SameLine(); ImGui::InputInt("AKM", &preferences.Config.Skin.AKM);
-                              ImGui::Checkbox("###w2", &preferences.SCARL); ImGui::SameLine(); ImGui::InputInt("SCAR-L", &preferences.Config.Skin.Scar);
-                              ImGui::Checkbox("###w3", &preferences.M762); ImGui::SameLine(); ImGui::InputInt("M762", &preferences.Config.Skin.M762);
-                              ImGui::Checkbox("###w4", &preferences.GROZA); ImGui::SameLine(); ImGui::InputInt("GROZA", &preferences.Config.Skin.Groza);
-                              ImGui::Checkbox("###w5", &preferences.AUG); ImGui::SameLine(); ImGui::InputInt("AUG", &preferences.Config.Skin.AUG);
-                              ImGui::Checkbox("###w6", &preferences.M16); ImGui::SameLine(); ImGui::InputInt("M16A4", &preferences.Config.Skin.M16A4);
-                              ImGui::Checkbox("###w7", &preferences.ACE32); ImGui::SameLine(); ImGui::InputInt("ACE32", &preferences.Config.Skin.ACE32);
-                              ImGui::Checkbox("###w8", &preferences.KAR98); ImGui::SameLine(); ImGui::InputInt("Kar98k", &preferences.Config.Skin.K98);
-                              ImGui::Checkbox("###w9", &preferences.M24); ImGui::SameLine(); ImGui::InputInt("M24", &preferences.Config.Skin.M24);
-                              ImGui::Checkbox("###w10", &preferences.AWM); ImGui::SameLine(); ImGui::InputInt("AWM", &preferences.Config.Skin.AWM);
-                              ImGui::Checkbox("###w11", &preferences.DP28); ImGui::SameLine(); ImGui::InputInt("DP-28", &preferences.Config.Skin.DP28);
-                              ImGui::Checkbox("###w12", &preferences.M249); ImGui::SameLine(); ImGui::InputInt("M249", &preferences.Config.Skin.M249);
-                              ImGui::Checkbox("###w13", &preferences.UZI); ImGui::SameLine(); ImGui::InputInt("UZI", &preferences.Config.Skin.UZI);
-                              ImGui::Checkbox("###w14", &preferences.UMP); ImGui::SameLine(); ImGui::InputInt("UMP", &preferences.Config.Skin.UMP);
-                              ImGui::Checkbox("###w15", &preferences.TOMMY); ImGui::SameLine(); ImGui::InputInt("Thompson", &preferences.Config.Skin.Thompson);
-                              ImGui::Checkbox("###w16", &preferences.VECTOR); ImGui::SameLine(); ImGui::InputInt("Vector", &preferences.Config.Skin.Vector);
-                              ImGui::Checkbox("###w17", &preferences.BIZON); ImGui::SameLine(); ImGui::InputInt("Bizon", &preferences.Config.Skin.Bizon);
-                              ImGui::Checkbox("###w18", &preferences.PAN); ImGui::SameLine(); ImGui::InputInt("Pan", &preferences.Config.Skin.Pan);
-                          }} else if (Setting::Tabs == 3) {{
-                              ImGui::Checkbox("###v0", &preferences.Dacia); ImGui::SameLine(); ImGui::InputInt("Dacia", &preferences.Config.Skin.Dacia);
-                              ImGui::Checkbox("###v1", &preferences.CoupeRB); ImGui::SameLine(); ImGui::InputInt("Coupe RB", &preferences.Config.Skin.CoupeRP);
-                              ImGui::Checkbox("###v2", &preferences.UAZ); ImGui::SameLine(); ImGui::InputInt("UAZ", &preferences.Config.Skin.UAZ);
-                              ImGui::Checkbox("###v3", &preferences.Moto); ImGui::SameLine(); ImGui::InputInt("MotoBike", &preferences.Config.Skin.Moto);
-                              ImGui::Checkbox("###v4", &preferences.BigFoot); ImGui::SameLine(); ImGui::InputInt("BigFoot", &preferences.Config.Skin.Bigfoot);
-                              ImGui::Checkbox("###v5", &preferences.Mirado); ImGui::SameLine(); ImGui::InputInt("Mirado", &preferences.Config.Skin.Mirado);
-                              ImGui::Checkbox("###v6", &preferences.Buggy); ImGui::SameLine(); ImGui::InputInt("Buggy", &preferences.Config.Skin.Buggy);
-                              ImGui::Checkbox("###v7", &preferences.MiniBus); ImGui::SameLine(); ImGui::InputInt("MiniBus", &preferences.Config.Skin.MiniBus);
-                              ImGui::Checkbox("###v8", &preferences.Boat); ImGui::SameLine(); ImGui::InputInt("PG-117", &preferences.Config.Skin.Boat);
+                      ImGui::EndChild();
+                  }} else {{
+                      ImGui::BeginChild("##skin_card", ImVec2(0, bodyH), true);
+                      {{
+                          MHCardHeader({tr_fmt("گۆڕینی سکینی MAMAHALA", "گوهۆڕینا سکینێن MAMAHALA", "MAMAHALA SKIN STUDIO")}, goldCol);
+                          if (MHToggle({tr_fmt("سکین", "سکین", "Skin", "##s_on")}, &ModSkinn)) {{
+                              configManager::putBoolean(config, "modSwitch", "skin", ModSkinn);
                           }}
-                          ImGui::PopItemWidth();
-                          ImGui::EndChild();
+                          ImGui::SameLine(175.0f);
+                          if (MHToggle({tr_fmt("نامەی کوشتن", "ناما کوشتنێ", "Kill Msg", "##s_km")}, &KillMessage)) {{
+                              configManager::putBoolean(config, "modSwitch", "killmsg", KillMessage);
+                          }}
+                          ImGui::SameLine(360.0f);
+                          if (MHToggle({tr_fmt("سندوقی مردوو", "سندۆقا مری", "Dead Box", "##s_db")}, &DeadBox)) {{
+                              configManager::putBoolean(config, "modSwitch", "deadbox", DeadBox);
+                          }}
+
+                          ImGui::Spacing();
+                          if (ModSkinn || DeadBox || KillMessage) {{
+                              auto drawSkinSub = [&](const char* lbl, int sid) {{
+                                  bool act = (Setting::Tabs == sid);
+                                  if (act) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.72f, 0.85f, 1.0f));
+                                  if (ImGui::Button(lbl, ImVec2(170.0f, 24.0f))) Setting::Tabs = sid;
+                                  if (act) ImGui::PopStyleColor();
+                              }};
+                              drawSkinSub({tr_fmt("یاریزان", "یاریزان", "Player", "##st1")}, 1); ImGui::SameLine();
+                              drawSkinSub({tr_fmt("چەکەکان", "چەک", "Weapons", "##st2")}, 2); ImGui::SameLine();
+                              drawSkinSub({tr_fmt("ئۆتۆمبێل", "ترومبێل", "Vehicles", "##st3")}, 3);
+
+                              ImGui::BeginChild("##skin_list", ImVec2(0, 0), false);
+                              ImGui::PushItemWidth(160.0f);
+                              if (Setting::Tabs == 1) {{
+                                  ImGui::Checkbox("###p0", &preferences.Outfit); ImGui::SameLine();
+                                  if (ImGui::InputInt("Outfit", &preferences.Config.Skin.XSuits)) {{
+                                      if (prevXSuits != preferences.Config.Skin.XSuits) {{
+                                          start = std::chrono::high_resolution_clock::now();
+                                          callFunction = true;
+                                          prevXSuits = preferences.Config.Skin.XSuits;
+                                      }}
+                                  }}
+                                  ImGui::Checkbox("###p1", &preferences.Face); ImGui::SameLine(); ImGui::InputInt("Face", &preferences.Config.Skin.XSuits);
+                                  ImGui::Checkbox("###p2", &preferences.Bagg); ImGui::SameLine(); ImGui::InputInt("Bag", &preferences.bag);
+                                  ImGui::Checkbox("###p3", &preferences.Helmett); ImGui::SameLine(); ImGui::InputInt("Helmet", &preferences.helmet);
+                                  ImGui::Checkbox("###p4", &preferences.Emote); ImGui::SameLine(); ImGui::InputInt("Emote", &ModEmote1);
+                                  ImGui::Checkbox("###p5", &preferences.Parachute); ImGui::SameLine(); ImGui::InputInt("Parachute", &preferences.Config.Skin.Parachute);
+                              }} else if (Setting::Tabs == 2) {{
+                                  ImGui::Checkbox("###w0", &preferences.M416); ImGui::SameLine(); ImGui::InputInt("M416", &preferences.Config.Skin.M416);
+                                  ImGui::Checkbox("###w1", &preferences.AKM); ImGui::SameLine(); ImGui::InputInt("AKM", &preferences.Config.Skin.AKM);
+                                  ImGui::Checkbox("###w2", &preferences.SCARL); ImGui::SameLine(); ImGui::InputInt("SCAR-L", &preferences.Config.Skin.Scar);
+                                  ImGui::Checkbox("###w3", &preferences.M762); ImGui::SameLine(); ImGui::InputInt("M762", &preferences.Config.Skin.M762);
+                                  ImGui::Checkbox("###w4", &preferences.GROZA); ImGui::SameLine(); ImGui::InputInt("GROZA", &preferences.Config.Skin.Groza);
+                                  ImGui::Checkbox("###w5", &preferences.AUG); ImGui::SameLine(); ImGui::InputInt("AUG", &preferences.Config.Skin.AUG);
+                                  ImGui::Checkbox("###w6", &preferences.M16); ImGui::SameLine(); ImGui::InputInt("M16A4", &preferences.Config.Skin.M16A4);
+                                  ImGui::Checkbox("###w7", &preferences.ACE32); ImGui::SameLine(); ImGui::InputInt("ACE32", &preferences.Config.Skin.ACE32);
+                                  ImGui::Checkbox("###w8", &preferences.KAR98); ImGui::SameLine(); ImGui::InputInt("Kar98k", &preferences.Config.Skin.K98);
+                                  ImGui::Checkbox("###w9", &preferences.M24); ImGui::SameLine(); ImGui::InputInt("M24", &preferences.Config.Skin.M24);
+                                  ImGui::Checkbox("###w10", &preferences.AWM); ImGui::SameLine(); ImGui::InputInt("AWM", &preferences.Config.Skin.AWM);
+                                  ImGui::Checkbox("###w11", &preferences.DP28); ImGui::SameLine(); ImGui::InputInt("DP-28", &preferences.Config.Skin.DP28);
+                                  ImGui::Checkbox("###w12", &preferences.M249); ImGui::SameLine(); ImGui::InputInt("M249", &preferences.Config.Skin.M249);
+                                  ImGui::Checkbox("###w13", &preferences.UZI); ImGui::SameLine(); ImGui::InputInt("UZI", &preferences.Config.Skin.UZI);
+                                  ImGui::Checkbox("###w14", &preferences.UMP); ImGui::SameLine(); ImGui::InputInt("UMP", &preferences.Config.Skin.UMP);
+                                  ImGui::Checkbox("###w15", &preferences.TOMMY); ImGui::SameLine(); ImGui::InputInt("Thompson", &preferences.Config.Skin.Thompson);
+                                  ImGui::Checkbox("###w16", &preferences.VECTOR); ImGui::SameLine(); ImGui::InputInt("Vector", &preferences.Config.Skin.Vector);
+                                  ImGui::Checkbox("###w17", &preferences.BIZON); ImGui::SameLine(); ImGui::InputInt("Bizon", &preferences.Config.Skin.Bizon);
+                                  ImGui::Checkbox("###w18", &preferences.PAN); ImGui::SameLine(); ImGui::InputInt("Pan", &preferences.Config.Skin.Pan);
+                              }} else if (Setting::Tabs == 3) {{
+                                  ImGui::Checkbox("###v0", &preferences.Dacia); ImGui::SameLine(); ImGui::InputInt("Dacia", &preferences.Config.Skin.Dacia);
+                                  ImGui::Checkbox("###v1", &preferences.CoupeRB); ImGui::SameLine(); ImGui::InputInt("Coupe RB", &preferences.Config.Skin.CoupeRP);
+                                  ImGui::Checkbox("###v2", &preferences.UAZ); ImGui::SameLine(); ImGui::InputInt("UAZ", &preferences.Config.Skin.UAZ);
+                                  ImGui::Checkbox("###v3", &preferences.Moto); ImGui::SameLine(); ImGui::InputInt("MotoBike", &preferences.Config.Skin.Moto);
+                                  ImGui::Checkbox("###v4", &preferences.BigFoot); ImGui::SameLine(); ImGui::InputInt("BigFoot", &preferences.Config.Skin.Bigfoot);
+                                  ImGui::Checkbox("###v5", &preferences.Mirado); ImGui::SameLine(); ImGui::InputInt("Mirado", &preferences.Config.Skin.Mirado);
+                                  ImGui::Checkbox("###v6", &preferences.Buggy); ImGui::SameLine(); ImGui::InputInt("Buggy", &preferences.Config.Skin.Buggy);
+                                  ImGui::Checkbox("###v7", &preferences.MiniBus); ImGui::SameLine(); ImGui::InputInt("MiniBus", &preferences.Config.Skin.MiniBus);
+                                  ImGui::Checkbox("###v8", &preferences.Boat); ImGui::SameLine(); ImGui::InputInt("PG-117", &preferences.Config.Skin.Boat);
+                              }}
+                              ImGui::PopItemWidth();
+                              ImGui::EndChild();
+                          }}
                       }}
+                      ImGui::EndChild();
                   }}
-                  ImGui::EndChild();
               }}
               else if (Settings::Tab == 6) {{
                   ImGui::BeginChild("##lang_left", ImVec2(halfW, bodyH), true);
@@ -1260,14 +1720,14 @@ jobs:
               ImGui::BeginChild("##mh_footer", ImVec2(0, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
               {{
                   ImGui::SetCursorPos(ImVec2(10.0f, 4.0f));
-                  ImGui::TextColored(goldCol, "MAMAHALA");
+                  ImGui::TextColored(g_MainAccountMode ? safeCol : goldCol, g_MainAccountMode ? "100% ZERO-HOOK SAFE" : "FULL MEMORY VIP");
                   ImGui::SameLine();
                   ImGui::TextColored(ImVec4(0.55f, 0.60f, 0.70f, 1.0f), "• 4.7 TW");
 
                   ImGui::SameLine(375.0f);
-                  ImGui::TextColored(ESPPlayer ? ImVec4(0.15f, 0.95f, 0.45f, 1.0f) : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), ESPPlayer ? "ESP: ON" : "ESP: OFF");
+                  ImGui::TextColored((ESPPlayer && !g_EspHiddenBySpectate && !g_PanicHideAll) ? safeCol : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), (ESPPlayer && !g_EspHiddenBySpectate && !g_PanicHideAll) ? "ESP: ON" : "ESP: HIDDEN");
                   ImGui::SameLine(465.0f);
-                  ImGui::TextColored(preferences.Config.SilentAim.AimBot ? ImVec4(0.15f, 0.95f, 0.45f, 1.0f) : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), preferences.Config.SilentAim.AimBot ? "AIM: ON" : "AIM: OFF");
+                  ImGui::TextColored(preferences.Config.SilentAim.AimBot ? safeCol : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), preferences.Config.SilentAim.AimBot ? "AIM: ON" : "AIM: OFF");
               }}
               ImGui::EndChild();
               ImGui::PopStyleColor();
@@ -1370,7 +1830,7 @@ jobs:
           """)
           code, _ = replace_func(code, r"UWorld\s*\*\s*GetFullWorld\s*\(\s*\)\s*\{", new_getfullworld)
 
-          # 12. Rock-Solid Anti-Jitter ESP + Memory Speed/Fly + Safe No-Recoil + Humanized Aimbot
+          # 12. Dual-Mode Engine + Spectate/Report Auto-Hide ESP + Risk Guard
           new_renderesp = textwrap.dedent("""\
           struct MHPlayerMeta {
               bool isVisible;
@@ -1381,26 +1841,29 @@ jobs:
               char cachedName[64];
           };
 
-          void RenderESP(AHUD *HUD, int ScreenWidth, int ScreenHeight) {
-              if (!g_SDKReady || !IsSafePtr(HUD) || ScreenWidth <= 10 || ScreenHeight <= 10) return;
+          static std::unordered_map<uint32_t, MHPlayerMeta> g_SharedMetaCache;
+          static std::vector<MHPlayerSnap> g_SharedNextSnaps;
 
-              if (ModSkinn || KillMessage || DeadBox) {
-                  updateSkin();
-              }
+          static void ProcessDualModeFrame(bool fromMetalOverlay, int ScreenWidth, int ScreenHeight) {
+              if (!g_SDKReady) return;
+              EnforceMainAccountSafety();
 
-              glWidth = ScreenWidth;
-              glHeight = ScreenHeight;
-
-              if (!ESPPlayer && !preferences.Config.SilentAim.AimBot && !WideView && !g_SpeedHack && !g_FlyMode && !Crosshair) {
-                  return;
-              }
-
-              UGameplayStatics *gGameplayStatics = (UGameplayStatics *)UGameplayStatics::StaticClass();
-              UKismetMathLibrary *UMC = (UKismetMathLibrary *)UKismetMathLibrary::StaticClass();
-              if (!gGameplayStatics || !UMC) return;
+              if (g_MainAccountMode && !fromMetalOverlay) return;
+              if (!g_MainAccountMode && fromMetalOverlay) return;
 
               auto GWorld = GetFullWorld();
               if (!IsSafePtr(GWorld)) return;
+
+              std::string worldName = GWorld->GetName();
+              if (worldName.find("Lobby") != std::string::npos || worldName.find("Transition") != std::string::npos) {
+                  std::lock_guard<std::mutex> lk(g_SnapMutex);
+                  g_Snaps.clear();
+                  g_SnapEnemies = 0;
+                  g_SnapBots = 0;
+                  g_RiskScore = 0;
+                  g_EspHiddenBySpectate = false;
+                  return;
+              }
 
               ASTExtraPlayerController *localPlayerController = nullptr;
               if (IsSafePtr(GWorld->NetDriver) && IsSafePtr(GWorld->NetDriver->ServerConnection)) {
@@ -1437,111 +1900,249 @@ jobs:
                   return;
               }
 
-              // 1. iPad View (WideView)
-              static bool prevWide = false;
-              if (WideView) {
-                  auto ThirdPersonCameraComponent = localPlayer->ThirdPersonCameraComponent;
-                  if (IsSafePtr(ThirdPersonCameraComponent)) {
-                      *(float *)((uintptr_t)&ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = (float)WideValue;
-                      prevWide = true;
-                  }
-              } else if (prevWide) {
-                  auto ThirdPersonCameraComponent = localPlayer->ThirdPersonCameraComponent;
-                  if (IsSafePtr(ThirdPersonCameraComponent)) {
-                      *(float *)((uintptr_t)&ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = 88.0f;
-                  }
-                  prevWide = false;
-              }
-
-              // 2. Memory Speed (Untouched until enabled; cleanly restored when disabled)
-              static bool prevSpeed = false;
-              if (g_SpeedHack) {
-                  float spd = std::clamp(g_SpeedMult, 1.0f, 2.5f);
-                  MHMem::SetTimeDilationImpl(localPlayer, spd, 0);
-                  auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
-                  if (IsSafePtr(cm)) {
-                      MHMem::SetWalkSpeedImpl(cm, 600.0f * spd, 0);
-                  }
-                  prevSpeed = true;
-              } else if (prevSpeed) {
-                  MHMem::SetTimeDilationImpl(localPlayer, 1.0f, 0);
-                  auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
-                  if (IsSafePtr(cm)) {
-                      MHMem::SetWalkSpeedImpl(cm, 600.0f, 0);
-                  }
-                  prevSpeed = false;
-              }
-
-              // 3. Memory Fly (Untouched until enabled; zero-gravity hover + pitch/jump flight)
-              static bool prevFly = false;
-              if (g_FlyMode) {
-                  auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
-                  if (IsSafePtr(cm)) {
-                      MHMem::SetGravityImpl(cm, 0.0f, 0);
-                      MHMem::SetFlySpeedImpl(cm, 1200.0f * g_FlySpeed, 0);
-                      MHMem::SetMoveModeImpl(cm, 5, 0);
-
-                      float vz = 0.0f;
-                      if (MHMem::IsJumpingImpl(localPlayer, 0)) {
-                          vz = 420.0f * g_FlySpeed;
-                      } else if (MHMem::GetVelXYImpl(cm, 0) > 25.0f && IsSafePtr(localPlayerController->PlayerCameraManager)) {
-                          float pitch = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation.Pitch;
-                          if (pitch > 15.0f || pitch < -15.0f) {
-                              vz = std::sin(pitch * 0.01745329f) * 650.0f * g_FlySpeed;
-                          }
-                      }
-                      MHMem::SetVelZImpl(cm, vz, 0);
-                  }
-                  prevFly = true;
-              } else if (prevFly) {
-                  auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
-                  if (IsSafePtr(cm)) {
-                      MHMem::SetGravityImpl(cm, 1.0f, 0);
-                      MHMem::SetMoveModeImpl(cm, 1, 0);
-                  }
-                  prevFly = false;
-              }
-
-              // 4. Safe No-Recoil (Only when enabled)
-              if (Crosshair && !localPlayer->IsUsingGrenade() && IsSafePtr(localPlayer->WeaponManagerComponent)) {
-                  auto propSlot = localPlayer->WeaponManagerComponent->GetCurrentUsingPropSlot();
-                  if ((int)propSlot.GetValue() >= 1 && (int)propSlot.GetValue() <= 3) {
-                      auto *curWeap = (ASTExtraShootWeapon *)localPlayer->WeaponManagerComponent->CurrentWeaponReplicated;
-                      if (IsSafePtr(curWeap) && IsSafePtr(curWeap->ShootWeaponEntityComp)) {
-                          auto *ent = curWeap->ShootWeaponEntityComp;
-                          memset(&ent->DeviationInfo, 0, sizeof(FSDeviation));
-                          memset(&ent->RecoilInfo, 0, sizeof(FSRecoilInfo));
-                          ent->GameDeviationFactor = 0.0f;
-                          ent->GameDeviationAccuracy = 0.0f;
-                      }
-                  }
-              }
-
               uint64_t nowMs = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
 
-              // 5. Rock-Solid Stabilized ESP Snapshot
-              if (ESPPlayer) {
-                  static std::vector<MHPlayerSnap> s_NextSnaps;
-                  static std::unordered_map<uint32_t, MHPlayerMeta> s_MetaCache;
-                  if (s_MetaCache.size() > 256) s_MetaCache.clear();
+              // Detect Spectators / Watchers and Auto-Hide ESP to prevent ban
+              int specCount = MHMem::GetSpectatorCountImpl(localPlayer, 0);
+              if (specCount <= 0) {
+                  specCount = MHMem::GetSpectatorCountImpl(localPlayerController, 0);
+              }
+              g_DetectedSpectators = specCount;
 
-                  s_NextSnaps.clear();
+              if (g_SpectateAutoHideESP && specCount > 0 && nowMs >= g_RiskCooldownUntilMs) {
+                  g_EspHiddenBySpectate = true;
+                  g_RiskScore = std::max(g_RiskScore, 100);
+                  TriggerRiskAlert(3, nowMs);
+              } else if (!g_RiskAlertActive) {
+                  g_EspHiddenBySpectate = false;
+              }
+
+              if (!g_MainAccountMode && (ModSkinn || KillMessage || DeadBox)) {
+                  updateSkin();
+              }
+
+              static bool prevWide = false;
+              static bool prevSpeed = false;
+              static bool prevFly = false;
+              static bool prevJump = false;
+              static bool prevCarFly = false;
+              static bool prevClimbSwim = false;
+
+              if (!g_MainAccountMode && !g_RiskAlertActive) {
+                  if (WideView) {
+                      auto ThirdPersonCameraComponent = localPlayer->ThirdPersonCameraComponent;
+                      if (IsSafePtr(ThirdPersonCameraComponent)) {
+                          *(float *)((uintptr_t)&ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = (float)WideValue;
+                          prevWide = true;
+                      }
+                  } else if (prevWide) {
+                      auto ThirdPersonCameraComponent = localPlayer->ThirdPersonCameraComponent;
+                      if (IsSafePtr(ThirdPersonCameraComponent)) {
+                          *(float *)((uintptr_t)&ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = 88.0f;
+                      }
+                      prevWide = false;
+                  }
+
+                  if (g_SpeedHack) {
+                      float spd = std::clamp(g_SpeedMult, 1.0f, 2.4f);
+                      MHMem::SetTimeDilationImpl(localPlayer, spd, 0);
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetWalkSpeedImpl(cm, 600.0f * spd, 0);
+                      }
+                      prevSpeed = true;
+                  } else if (prevSpeed) {
+                      MHMem::SetTimeDilationImpl(localPlayer, 1.0f, 0);
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetWalkSpeedImpl(cm, 600.0f, 0);
+                      }
+                      prevSpeed = false;
+                  }
+
+                  if (g_HighJump) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          float jMult = std::clamp(g_JumpHeight, 1.0f, 2.8f);
+                          MHMem::SetJumpVelImpl(cm, 420.0f * jMult, 0);
+                          MHMem::SetAirControlImpl(cm, 0.85f, 0);
+                      }
+                      prevJump = true;
+                  } else if (prevJump) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetJumpVelImpl(cm, 420.0f, 0);
+                          MHMem::SetAirControlImpl(cm, 0.05f, 0);
+                      }
+                      prevJump = false;
+                  }
+
+                  if (g_FlyMode) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetGravityImpl(cm, 0.12f, 0);
+                          MHMem::SetAirControlImpl(cm, 1.0f, 0);
+                          float curVz = MHMem::GetVelZImpl(cm, 0);
+                          float flyScale = std::clamp(g_FlySpeed, 0.6f, 2.0f);
+
+                          if (MHMem::IsJumpingImpl(localPlayer, 0)) {
+                              MHMem::SetVelZImpl(cm, 310.0f * flyScale, 0);
+                          } else {
+                              float pitch = 0.0f;
+                              if (IsSafePtr(localPlayerController->PlayerCameraManager)) {
+                                  pitch = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation.Pitch;
+                              }
+                              if (MHMem::GetVelXYImpl(cm, 0) > 35.0f && pitch < -22.0f) {
+                                  MHMem::SetVelZImpl(cm, -260.0f * flyScale, 0);
+                              } else if (curVz < 0.0f) {
+                                  MHMem::SetVelZImpl(cm, 0.0f, 0);
+                              }
+                          }
+                      }
+                      prevFly = true;
+                  } else if (prevFly) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetGravityImpl(cm, 1.0f, 0);
+                          if (!g_HighJump) MHMem::SetAirControlImpl(cm, 0.05f, 0);
+                      }
+                      prevFly = false;
+                  }
+
+                  auto *veh = MHMem::GetVehImpl(localPlayer, 0);
+                  if (g_CarFly && IsSafePtr(veh) && IsSafePtr(veh->RootComponent)) {
+                      auto *rootComp = veh->RootComponent;
+                      MHMem::SetPrimGravImpl(rootComp, false, 0);
+                      FVector curVel = MHMem::GetVehVelImpl(veh, 0);
+                      float horizSpd = std::hypot(curVel.X, curVel.Y);
+                      FVector targetVel{0.0f, 0.0f, 16.0f};
+
+                      if (horizSpd > 65.0f && IsSafePtr(localPlayerController->PlayerCameraManager)) {
+                          FRotator camRot = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation;
+                          float yawRad = camRot.Yaw * 0.01745329f;
+                          float pitchRad = camRot.Pitch * 0.01745329f;
+                          float flySpd = 1750.0f * std::clamp(g_CarFlySpeed, 0.5f, 2.2f);
+                          targetVel.X = std::cos(pitchRad) * std::cos(yawRad) * flySpd;
+                          targetVel.Y = std::cos(pitchRad) * std::sin(yawRad) * flySpd;
+                          targetVel.Z = std::sin(pitchRad) * flySpd + 16.0f;
+                      }
+                      MHMem::SetPrimVelImpl(rootComp, targetVel, 0);
+                      MHMem::SetVehVelImpl(veh, targetVel, 0);
+                      prevCarFly = true;
+                  } else if (prevCarFly) {
+                      if (IsSafePtr(veh) && IsSafePtr(veh->RootComponent)) {
+                          MHMem::SetPrimGravImpl(veh->RootComponent, true, 0);
+                      }
+                      prevCarFly = false;
+                  }
+
+                  if (g_FastClimbSwim) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetSwimSpeedImpl(cm, 950.0f, 0);
+                          MHMem::SetClimbSpeedImpl(cm, 950.0f, 0);
+                      }
+                      prevClimbSwim = true;
+                  } else if (prevClimbSwim) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetSwimSpeedImpl(cm, 400.0f, 0);
+                          MHMem::SetClimbSpeedImpl(cm, 300.0f, 0);
+                      }
+                      prevClimbSwim = false;
+                  }
+
+                  if (g_NoShake && IsSafePtr(localPlayerController->PlayerCameraManager)) {
+                      localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation.Roll = 0.0f;
+                  }
+
+                  if (g_ClearFog && IsSafePtr(localPlayerController->PlayerCameraManager)) {
+                      localPlayerController->PlayerCameraManager->bEnableFading = false;
+                  }
+
+                  if (Crosshair && !localPlayer->IsUsingGrenade() && IsSafePtr(localPlayer->WeaponManagerComponent)) {
+                      auto propSlot = localPlayer->WeaponManagerComponent->GetCurrentUsingPropSlot();
+                      if ((int)propSlot.GetValue() >= 1 && (int)propSlot.GetValue() <= 3) {
+                          auto *curWeap = (ASTExtraShootWeapon *)localPlayer->WeaponManagerComponent->CurrentWeaponReplicated;
+                          if (IsSafePtr(curWeap) && IsSafePtr(curWeap->ShootWeaponEntityComp)) {
+                              auto *ent = curWeap->ShootWeaponEntityComp;
+                              memset(&ent->DeviationInfo, 0, sizeof(FSDeviation));
+                              memset(&ent->RecoilInfo, 0, sizeof(FSRecoilInfo));
+                              ent->GameDeviationFactor = 0.0f;
+                              ent->GameDeviationAccuracy = 0.0f;
+                          }
+                      }
+                  }
+              } else {
+                  if (prevWide) {
+                      auto ThirdPersonCameraComponent = localPlayer->ThirdPersonCameraComponent;
+                      if (IsSafePtr(ThirdPersonCameraComponent)) {
+                          *(float *)((uintptr_t)&ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = 88.0f;
+                      }
+                      prevWide = false;
+                  }
+                  if (prevSpeed) {
+                      MHMem::SetTimeDilationImpl(localPlayer, 1.0f, 0);
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) MHMem::SetWalkSpeedImpl(cm, 600.0f, 0);
+                      prevSpeed = false;
+                  }
+                  if (prevJump) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetJumpVelImpl(cm, 420.0f, 0);
+                          MHMem::SetAirControlImpl(cm, 0.05f, 0);
+                      }
+                      prevJump = false;
+                  }
+                  if (prevFly) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetGravityImpl(cm, 1.0f, 0);
+                          MHMem::SetAirControlImpl(cm, 0.05f, 0);
+                      }
+                      prevFly = false;
+                  }
+                  if (prevCarFly) {
+                      auto *veh = MHMem::GetVehImpl(localPlayer, 0);
+                      if (IsSafePtr(veh) && IsSafePtr(veh->RootComponent)) {
+                          MHMem::SetPrimGravImpl(veh->RootComponent, true, 0);
+                      }
+                      prevCarFly = false;
+                  }
+                  if (prevClimbSwim) {
+                      auto *cm = MHMem::GetMoveCompImpl(localPlayer, 0);
+                      if (IsSafePtr(cm)) {
+                          MHMem::SetSwimSpeedImpl(cm, 400.0f, 0);
+                          MHMem::SetClimbSpeedImpl(cm, 300.0f, 0);
+                      }
+                      prevClimbSwim = false;
+                  }
+              }
+
+              ImVec2 disp = ImGui::GetIO().DisplaySize;
+              if (disp.x <= 10.0f || disp.y <= 10.0f) return;
+
+              FVector camLoc{0.f, 0.f, 0.f};
+              FRotator camRot{0.f, 0.f, 0.f};
+              float camFov = 80.0f;
+              if (IsSafePtr(localPlayerController->PlayerCameraManager)) {
+                  camLoc = localPlayerController->PlayerCameraManager->CameraCache.POV.Location;
+                  camRot = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation;
+                  camFov = localPlayerController->PlayerCameraManager->CameraCache.POV.FOV;
+              }
+
+              if (ESPPlayer && !g_EspHiddenBySpectate && !g_PanicHideAll) {
+                  if (g_SharedMetaCache.size() > 256) g_SharedMetaCache.clear();
+                  g_SharedNextSnaps.clear();
                   int totalEnemies = 0, totalBots = 0;
-
-                  ImVec2 disp = ImGui::GetIO().DisplaySize;
-                  float scaleX = (disp.x > 10.0f) ? (disp.x / (float)ScreenWidth) : 1.0f;
-                  float scaleY = (disp.y > 10.0f) ? (disp.y / (float)ScreenHeight) : 1.0f;
 
                   FVector myLoc{0.f, 0.f, 0.f};
                   if (IsSafePtr(localPlayer->RootComponent)) {
                       myLoc = localPlayer->RootComponent->K2_GetComponentLocation();
                   }
-
-                  float yawRad = 0.0f;
-                  if (Config.ESPMenu.Alert && IsSafePtr(localPlayerController->PlayerCameraManager)) {
-                      yawRad = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation.Yaw * (3.14159265f / 180.0f);
-                  }
+                  float yawRad = camRot.Yaw * (3.14159265f / 180.0f);
 
                   static const FName kHeadName("Head");
                   static const FName BoneID[18] = {
@@ -1574,7 +2175,7 @@ jobs:
                       if (isBot) totalBots++;
                       else totalEnemies++;
 
-                      auto &meta = s_MetaCache[Player->PlayerKey];
+                      auto &meta = g_SharedMetaCache[Player->PlayerKey];
                       if (meta.cachedName[0] == '\0') {
                           if (isBot) {
                               snprintf(meta.cachedName, sizeof(meta.cachedName), "BOT");
@@ -1583,9 +2184,11 @@ jobs:
                               snprintf(meta.cachedName, sizeof(meta.cachedName), "%s", pn.empty() ? "Player" : pn.c_str());
                           }
                       }
-                      if (nowMs - meta.lastVisMs >= 120ULL) {
+                      if (!g_MainAccountMode && (nowMs - meta.lastVisMs >= 150ULL)) {
                           meta.isVisible = localPlayerController->LineOfSightTo(Player, {0, 0, 0}, true);
                           meta.lastVisMs = nowMs;
+                      } else if (g_MainAccountMode) {
+                          meta.isVisible = false;
                       }
 
                       MHPlayerSnap snap{};
@@ -1612,12 +2215,9 @@ jobs:
                           }
                       }
 
-                      FVector2D HeadSc, FootSc;
-                      if (gGameplayStatics->ProjectWorldToScreen(localPlayerController, Head, false, &HeadSc) &&
-                          gGameplayStatics->ProjectWorldToScreen(localPlayerController, Foot, false, &FootSc)) {
-                          ImVec2 curHead(HeadSc.X * scaleX, HeadSc.Y * scaleY);
-                          ImVec2 curRoot(FootSc.X * scaleX, FootSc.Y * scaleY);
-
+                      ImVec2 curHead, curRoot;
+                      if (MathWorldToScreen(Head, camLoc, camRot, camFov, disp.x, disp.y, curHead) &&
+                          MathWorldToScreen(Foot, camLoc, camRot, camFov, disp.x, disp.y, curRoot)) {
                           if (meta.hasPrev2D &&
                               std::hypot(curHead.x - meta.prevHead.x, curHead.y - meta.prevHead.y) < 110.0f) {
                               curHead.x = curHead.x * 0.68f + meta.prevHead.x * 0.32f;
@@ -1641,9 +2241,9 @@ jobs:
                                       std::fabs(bPos.X - rl.X) < 180.0f &&
                                       std::fabs(bPos.Y - rl.Y) < 180.0f &&
                                       std::fabs(bPos.Z - rl.Z) < 180.0f) {
-                                      FVector2D bSc;
-                                      if (gGameplayStatics->ProjectWorldToScreen(localPlayerController, bPos, false, &bSc)) {
-                                          snap.bones[b] = ImVec2(bSc.X * scaleX, bSc.Y * scaleY);
+                                      ImVec2 bSc;
+                                      if (MathWorldToScreen(bPos, camLoc, camRot, camFov, disp.x, disp.y, bSc)) {
+                                          snap.bones[b] = bSc;
                                           continue;
                                       }
                                   }
@@ -1655,37 +2255,114 @@ jobs:
                           meta.hasPrev2D = false;
                       }
 
-                      s_NextSnaps.push_back(snap);
+                      g_SharedNextSnaps.push_back(snap);
                   }
 
                   {
                       std::lock_guard<std::mutex> lk(g_SnapMutex);
-                      g_Snaps.swap(s_NextSnaps);
+                      g_Snaps.swap(g_SharedNextSnaps);
                       g_SnapEnemies = totalEnemies;
                       g_SnapBots = totalBots;
                       g_SnapTick = nowMs;
                   }
               }
 
-              // 6. Humanized Aimbot with Target-Switch Cooldown (Anti-Ban)
-              if (preferences.Config.SilentAim.AimBot && IsSafePtr(localPlayerController->PlayerCameraManager)) {
-                  isAimvisual = preferences.Config.SilentAim.VisCheck;
+              // Behavioral Risk Monitor (Hides ESP on Spectate/Report alert + 5s Safe Auto-Exit)
+              if (g_RiskGuardEnabled && g_MainAccountMode && !g_RiskAlertActive && nowMs >= g_RiskCooldownUntilMs) {
+                  static float s_PrevYaw = 0.0f;
+                  static uint64_t s_LastSampleMs = 0;
+                  static int s_FireBursts = 0;
+                  static bool s_WasFiring = false;
+
+                  if (s_LastSampleMs > 0 && (nowMs - s_LastSampleMs) >= 120ULL && (nowMs - s_LastSampleMs) <= 1000ULL) {
+                      float dyaw = std::fabs(camRot.Yaw - s_PrevYaw);
+                      if (dyaw > 180.0f) dyaw = 360.0f - dyaw;
+                      if (dyaw > 145.0f && preferences.Config.SilentAim.AimBot) {
+                          g_RiskScore += 24;
+                          if (g_RiskScore >= 100) {
+                              if (g_SpectateAutoHideESP) g_EspHiddenBySpectate = true;
+                              TriggerRiskAlert(1, nowMs);
+                          }
+                      } else if (g_RiskScore > 0) {
+                          g_RiskScore = std::max(0, g_RiskScore - 2);
+                      }
+                  }
+                  s_PrevYaw = camRot.Yaw;
+                  s_LastSampleMs = nowMs;
+
+                  bool firingNow = (bool)localPlayer->bIsWeaponFiring;
+                  if (firingNow && !s_WasFiring) {
+                      s_FireBursts++;
+                      if (s_FireBursts >= 14) {
+                          s_FireBursts = 0;
+                          g_RiskScore += 35;
+                          if (g_RiskScore >= 100) {
+                              if (g_SpectateAutoHideESP) g_EspHiddenBySpectate = true;
+                              TriggerRiskAlert(2, nowMs);
+                          }
+                      }
+                  }
+                  s_WasFiring = firingNow;
+              }
+
+              // Humanized Bezier Micro-Curve Aimbot
+              if (preferences.Config.SilentAim.AimBot && !g_RiskAlertActive && !g_PanicHideAll && IsSafePtr(localPlayerController->PlayerCameraManager)) {
                   static uint32_t s_LastTargetKey = 0;
                   static uint64_t s_LastSwitchMs = 0;
 
-                  ASTExtraPlayerCharacter *Target = GetTargetForAimBotByFOV();
-                  if (IsSafePtr(Target)) {
-                      if (Target->PlayerKey != s_LastTargetKey) {
-                          if (nowMs - s_LastSwitchMs < 140ULL) {
-                              return;
+                  ASTExtraPlayerCharacter *bestTarget = nullptr;
+                  FVector bestAimPos{0.f, 0.f, 0.f};
+                  float bestFov = preferences.Config.SilentAim.Fov;
+                  ImVec2 center(disp.x * 0.5f, disp.y * 0.5f);
+
+                  for (auto *Player : PlayerCharacter) {
+                      if (!IsSafePtr(Player)) continue;
+                      if (Player == localPlayer || Player->PlayerKey == localPlayer->PlayerKey) continue;
+                      if (Player->TeamID == localPlayer->TeamID) continue;
+                      if (Player->bDead || Player->bHidden) continue;
+                      if (!IsSafePtr(Player->RootComponent)) continue;
+                      if (preferences.Config.SilentAim.IgnoreBot && Player->bEnsure) continue;
+                      if (preferences.Config.SilentAim.IgnoreKnocked && Player->Health <= 0.0f) continue;
+
+                      FVector rl = Player->RootComponent->K2_GetComponentLocation();
+                      float distM = std::sqrt((rl.X-camLoc.X)*(rl.X-camLoc.X) + (rl.Y-camLoc.Y)*(rl.Y-camLoc.Y) + (rl.Z-camLoc.Z)*(rl.Z-camLoc.Z)) / 100.0f;
+                      if (distM > AimBotDistance) continue;
+
+                      if (!g_MainAccountMode && preferences.Config.SilentAim.VisCheck) {
+                          if (!localPlayerController->LineOfSightTo(Player, {0, 0, 0}, true)) continue;
+                      }
+
+                      FVector aimPos{rl.X, rl.Y, rl.Z + 72.0f};
+                      if (IsSafePtr(Player->Mesh)) {
+                          FVector hb = GetBoneLocationByName(Player, "Head");
+                          if ((hb.X != 0.0f || hb.Y != 0.0f) && std::fabs(hb.X - rl.X) < 150.0f) {
+                              aimPos = hb;
                           }
-                          s_LastTargetKey = Target->PlayerKey;
+                      }
+                      if (Istargets == 1) aimPos.Z -= 10.0f;
+                      else if (Istargets == 2) aimPos.Z -= 28.0f;
+                      else if (Istargets == 3) aimPos.Z -= 44.0f;
+
+                      ImVec2 aim2D;
+                      if (MathWorldToScreen(aimPos, camLoc, camRot, camFov, disp.x, disp.y, aim2D)) {
+                          float fDist = std::hypot(aim2D.x - center.x, aim2D.y - center.y);
+                          if (fDist < bestFov) {
+                              bestFov = fDist;
+                              bestAimPos = aimPos;
+                              bestTarget = Player;
+                          }
+                      }
+                  }
+
+                  if (IsSafePtr(bestTarget)) {
+                      uint64_t switchDelay = g_MainAccountMode ? 240ULL : 120ULL;
+                      if (bestTarget->PlayerKey != s_LastTargetKey) {
+                          if (nowMs - s_LastSwitchMs < switchDelay) return;
+                          s_LastTargetKey = bestTarget->PlayerKey;
                           s_LastSwitchMs = nowMs;
                       }
 
                       bool triggerOk = false;
-                      float DistanceM = localPlayer->GetDistanceTo(Target) / 100.0f;
-
                       if (chedoaim == 0) triggerOk = true;
                       else if (chedoaim == 1) triggerOk = localPlayer->bIsWeaponFiring;
                       else if (chedoaim == 2) triggerOk = localPlayer->bIsGunADS;
@@ -1693,44 +2370,50 @@ jobs:
                       else if (chedoaim == 4) triggerOk = (localPlayer->bIsWeaponFiring || localPlayer->bIsGunADS);
 
                       if (triggerOk) {
-                          FVector targetAimPos = Target->GetBonePos("Head", {});
-                          if (Istargets == 0) targetAimPos = Target->GetHeadLocation(true);
-                          else if (Istargets == 1) targetAimPos.Z -= 0.5f;
-                          else if (Istargets == 2) targetAimPos.Z -= 30.0f;
-                          else if (Istargets == 3) targetAimPos.Z -= 45.0f;
+                          FVector delta{bestAimPos.X - camLoc.X, bestAimPos.Y - camLoc.Y, bestAimPos.Z - camLoc.Z};
+                          float hyp = std::sqrt(delta.X * delta.X + delta.Y * delta.Y);
+                          float targetPitch = -std::atan2(delta.Z, hyp) * (180.0f / 3.14159265f);
+                          float targetYaw   =  std::atan2(delta.Y, delta.X) * (180.0f / 3.14159265f);
 
-                          if (localPlayer->bIsWeaponFiring && IsAimBotRecc > 0.0f) {
-                              targetAimPos.Z -= DistanceM * IsAimBotRecc;
-                          }
+                          float diffYaw = targetYaw - camRot.Yaw;
+                          while (diffYaw > 180.0f) diffYaw -= 360.0f;
+                          while (diffYaw < -180.0f) diffYaw += 360.0f;
+                          float diffPitch = targetPitch - camRot.Pitch;
+                          diffPitch = std::clamp(diffPitch, -75.0f, 75.0f);
 
-                          FVector CamLoc = localPlayerController->PlayerCameraManager->CameraCache.POV.Location;
-                          FRotator CamRot = localPlayerController->PlayerCameraManager->CameraCache.POV.Rotation;
-                          FVector fDir = UMC->Subtract_VectorVector(targetAimPos, CamLoc);
-                          FRotator AimRot = UMC->Conv_VectorToRotator(fDir);
+                          float angDist = std::hypot(diffYaw, diffPitch);
+                          if (g_MainAccountMode && angDist < 0.35f) return;
 
-                          FRotator Delta;
-                          Delta.Pitch = AimRot.Pitch - CamRot.Pitch;
-                          Delta.Yaw = AimRot.Yaw - CamRot.Yaw;
-                          Delta.Roll = 0.0f;
-                          IMGUI_GOD(Delta);
+                          float effectiveSmooth = g_MainAccountMode ? std::max(10.5f, AimBotSpeed) : std::max(1.8f, AimBotSpeed);
+                          float jitterYaw   = g_MainAccountMode ? (((rand() % 30) - 15) * 0.015f) : 0.0f;
+                          float jitterPitch = g_MainAccountMode ? (((rand() % 30) - 15) * 0.015f) : 0.0f;
 
-                          if (AimBotSpeed > 0.0f) {
-                              localPlayer->AddControllerYawInput(Delta.Yaw / AimBotSpeed);
-                              localPlayer->AddControllerPitchInput(Delta.Pitch / AimBotSpeed);
-                          }
+                          localPlayer->AddControllerYawInput((diffYaw / effectiveSmooth) + jitterYaw);
+                          localPlayer->AddControllerPitchInput((diffPitch / effectiveSmooth) + jitterPitch);
                       }
                   }
               }
           }
+
+          static void CollectReadOnlyMetalSnapshot() {
+              ImVec2 disp = ImGui::GetIO().DisplaySize;
+              ProcessDualModeFrame(true, (int)disp.x, (int)disp.y);
+          }
+
+          void RenderESP(AHUD *HUD, int ScreenWidth, int ScreenHeight) {
+              if (!IsSafePtr(HUD) || ScreenWidth <= 10 || ScreenHeight <= 10) return;
+              glWidth = ScreenWidth;
+              glHeight = ScreenHeight;
+              ProcessDualModeFrame(false, ScreenWidth, ScreenHeight);
+          }
           """)
           code, _ = replace_func(code, r"void\s+RenderESP\s*\([^\)]*\)\s*\{", new_renderesp)
 
-          # 13. Clean unused headers & stealth ini filename
+          # 13. Clean unused headers
           code = code.replace(
               "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
               "// Removed global StaticClass() call"
           )
-          code = code.replace('@"ENGINE.ini"', '@"mh_prefs.dat"')
           if "img_misc_data" not in code and "img_skin_data" not in code and "img_visual_data" not in code:
               code = code.replace('#import "ESP/ImageData.h"', '// #import "ESP/ImageData.h"')
           code = re.sub(r'^(\s*#(?:import|include)\s+"authcheatbot/[^"]+")', r'// \1', code, flags=re.MULTILINE)
@@ -1742,9 +2425,10 @@ jobs:
                   1
               )
 
-          # 14. Fast Reverse HUD Hook
+          # 14. Conditional HUD Hook (Only active when user unlocks Full Memory VIP Mode!)
           new_rtl = textwrap.dedent("""\
           void *RTL_language() {
+              if (g_MainAccountMode) return nullptr;
               if (!IsSafePtr(UObject::GUObjectArray)) return nullptr;
               auto &gobjects = UObject::GUObjectArray->ObjObjects;
               int total = gobjects.Num();
@@ -1777,6 +2461,7 @@ jobs:
           new_load = textwrap.dedent("""\
           + (void)load {
               dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                  CleanTelemetryLogs();
                   sleep(10);
                   while (!Get_module_base()) {
                       sleep(1);
@@ -1793,9 +2478,15 @@ jobs:
                       sleep(1);
                   }
                   g_SDKReady = true;
+                  int logTick = 0;
                   while (true) {
-                      RTL_language();
-                      sleep(5);
+                      if (!g_MainAccountMode) {
+                          RTL_language();
+                      }
+                      if ((logTick++ % 12) == 0) {
+                          CleanTelemetryLogs();
+                      }
+                      sleep(4);
                   }
               });
           }
