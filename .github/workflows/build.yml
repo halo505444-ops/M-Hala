@@ -54,7 +54,7 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Patch MAMAHALA Spectate Auto-Hide ESP, Risk Guard & Dual-Mode VIP
+      - name: Patch MAMAHALA Spectate Auto-Hide ESP, Red Risk Alert & Dual-Mode VIP
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
@@ -382,9 +382,12 @@ jobs:
           mm_path = "build_work/ENGINE/metalbiew.mm"
           code = open(mm_path, "r", errors="ignore").read().replace("\r\n", "\n")
 
-          # 4. C++ Headers, Spectate/Report Auto-Hide ESP, Risk Guard Auto-Exit & VIP Memory Features
+          # 4. C++ & Obj-C Headers, Spectate/Report Auto-Hide ESP, No-Crash Red Alert & VIP Memory Features
           extra_headers = textwrap.dedent("""\
+          #import <Foundation/Foundation.h>
+          #import <UIKit/UIKit.h>
           #import <Security/Security.h>
+          #include <mach-o/dyld.h>
           #include <algorithm>
           #include <chrono>
           #include <cmath>
@@ -426,13 +429,15 @@ jobs:
           static char g_GuestStatusMsg[160] = {0};
           static bool g_GuestResetDone = false;
 
-          // Risk Guard & Safe Auto-Exit State
+          // Risk Guard & No-Crash Red Alert State
           static bool g_RiskGuardEnabled = true;
           static bool g_RiskAlertActive = false;
           static uint64_t g_RiskTriggerMs = 0;
-          static int g_RiskReasonCode = 0; // 1 = High Aim Snap, 2 = Rapid Kill/Fire Streak, 3 = Spectate/Report Alert
+          static int g_RiskReasonCode = 0; // 1 = High Aim Snap, 2 = Rapid Fire Streak, 3 = Spectate/Report Alert, 4 = Close Enemy Proximity, 5 = New Scan/Anti-Cheat Probe
           static int g_RiskScore = 0;
           static uint64_t g_RiskCooldownUntilMs = 0;
+          static char g_RedLiveAlertText[256] = {0};
+          static uint64_t g_RedLiveAlertUntilMs = 0;
 
           static inline bool IsSafePtr(const void* p) {
               uintptr_t addr = (uintptr_t)p;
@@ -521,12 +526,16 @@ jobs:
               DeadBox = false;
           }
 
-          static void PerformSafeProtectiveExit() {
+          // No-Crash protective pause: pauses risky memory mods & cleans logs WITHOUT crashing/exiting game
+          static void PerformSafeProtectivePause() {
               ResetAllMemoryFeatures();
               CleanTelemetryLogs();
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-                  exit(0);
-              });
+          }
+
+          static void PostRedLiveAlert(const char* txt, uint64_t nowMs, uint64_t durationMs = 4500ULL) {
+              if (!txt || txt[0] == '\0') return;
+              snprintf(g_RedLiveAlertText, sizeof(g_RedLiveAlertText), "%s", txt);
+              g_RedLiveAlertUntilMs = nowMs + durationMs;
           }
 
           static void TriggerRiskAlert(int reasonCode, uint64_t nowMs) {
@@ -536,6 +545,7 @@ jobs:
                   g_RiskAlertActive = true;
                   g_RiskTriggerMs = nowMs;
                   g_RiskReasonCode = reasonCode;
+                  PerformSafeProtectivePause();
               }
           }
 
@@ -731,7 +741,7 @@ jobs:
           if m_font:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
 
-          # 7. UI Helpers + Spectate/Report Auto-Hide Banner + Risk Guard Auto-Exit Table
+          # 7. UI Helpers + Red Spectate/Report Alert + No-Crash Red Risk Banner
           ui_and_snap = textwrap.dedent("""\
           static int MenuLang = 0;
 
@@ -836,21 +846,31 @@ jobs:
           }
 
           static void RenderSpectateAutoHideBanner() {
-              if (!g_EspHiddenBySpectate && !g_PanicHideAll) return;
               ImDrawList* bg = ImGui::GetBackgroundDrawList();
               if (!bg) return;
               ImVec2 disp = ImGui::GetIO().DisplaySize;
               if (disp.x <= 20.0f) return;
 
-              const char* msg = g_PanicHideAll
-                  ? tr("دۆخی شاردنەوەی خێرا چالاکە — هەموو ESP شارایەوە", "رەوشا ڤەشارتنا بلەز کارایە — هەمی ESP هاتە ڤەشارتن", "PANIC STEALTH ACTIVE — ESP HIDDEN FOR SAFETY")
-                  : tr("ئاگاداری: چاودێری/ڕیپۆرت تۆمار کرا — ESP خۆکارانە لادرا تا باند نەبیت", "ئاگەهداری: چاڤدێری/ریپۆرت هاتە تۆمارکرن — ESP ب خۆکاری رابوو دا باند نەبی", "ALERT: Spectate/Report Risk Detected — ESP Auto-Hidden to Prevent Ban");
+              uint64_t nowMs = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
 
+              const char* msg = nullptr;
+              if (g_PanicHideAll) {
+                  msg = tr("دۆخی شاردنەوەی خێرا چالاکە — هەموو ESP شارایەوە", "رەوشا ڤەشارتنا بلەز کارایە — هەمی ESP هاتە ڤەشارتن", "PANIC STEALTH ACTIVE — ESP HIDDEN FOR SAFETY");
+              } else if (g_EspHiddenBySpectate) {
+                  msg = tr("ئاگاداری: چاودێری/ڕیپۆرت تۆمار کرا — ESP خۆکارانە لادرا بەبێ کڕاش", "ئاگەهداری: چاڤدێری/ریپۆرت هاتە تۆمارکرن — ESP ب خۆکاری رابوو بێ کڕاش", "ALERT: Spectate/Report Detected — ESP Auto-Hidden (No Crash)");
+              } else if (g_RedLiveAlertText[0] != '\0' && nowMs < g_RedLiveAlertUntilMs) {
+                  msg = g_RedLiveAlertText;
+              }
+
+              if (!msg) return;
+
+              ImU32 pureRedText = IM_COL32(255, 30, 30, 255);
               ImVec2 ts = ImGui::CalcTextSize(msg);
-              float bx = (disp.x - ts.x) * 0.5f - 14.0f;
-              bg->AddRectFilled(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 28.0f, 68.0f), IM_COL32(28, 12, 14, 235), 8.0f);
-              bg->AddRect(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 28.0f, 68.0f), IM_COL32(255, 75, 80, 245), 8.0f, 0, 1.5f);
-              bg->AddText(ImVec2(bx + 14.0f, 47.0f), IM_COL32(255, 195, 75, 255), msg);
+              float bx = (disp.x - ts.x) * 0.5f - 16.0f;
+              bg->AddRectFilled(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 32.0f, 70.0f), IM_COL32(26, 6, 8, 240), 8.0f);
+              bg->AddRect(ImVec2(bx, 42.0f), ImVec2(bx + ts.x + 32.0f, 70.0f), IM_COL32(255, 35, 35, 255), 8.0f, 0, 1.6f);
+              bg->AddText(ImVec2(bx + 16.0f, 48.0f), pureRedText, msg);
           }
 
           static void RenderRiskGuardTableIfActive() {
@@ -859,57 +879,55 @@ jobs:
               uint64_t nowMs = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
 
-              const uint64_t totalWindowMs = 5000ULL;
-              uint64_t elapsed = (nowMs >= g_RiskTriggerMs) ? (nowMs - g_RiskTriggerMs) : 0ULL;
-              int secLeft = (elapsed >= totalWindowMs) ? 0 : (int)((totalWindowMs - elapsed + 999ULL) / 1000ULL);
-
-              if (elapsed >= totalWindowMs) {
-                  PerformSafeProtectiveExit();
-                  return;
-              }
-
               ImVec2 disp = ImGui::GetIO().DisplaySize;
               if (disp.x <= 20.0f || disp.y <= 20.0f) return;
 
-              ImDrawList* bg = ImGui::GetBackgroundDrawList();
-              bg->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(4, 6, 10, 165));
-
               ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-              ImGui::SetNextWindowSize(ImVec2(480.0f, 255.0f), ImGuiCond_Always);
+              ImGui::SetNextWindowSize(ImVec2(490.0f, 245.0f), ImGuiCond_Always);
               ImGui::Begin("##MH_RISK_SHIELD_TABLE", nullptr,
                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
 
-              ImVec4 warnRed = ImVec4(1.00f, 0.25f, 0.28f, 1.0f);
-              ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
-              ImVec4 safeCol = ImVec4(0.15f, 0.95f, 0.45f, 1.0f);
+              ImVec4 pureRed = ImVec4(1.00f, 0.12f, 0.12f, 1.0f);
 
               ImGui::SetWindowFontScale(1.18f);
-              ImGui::TextColored(warnRed, "%s", tr("ئاگاداری مەترسی باند و ڕیپۆرت!", "ئاگەهداریا مەترسیا باند و ریپۆرتی!", "ACCOUNT RISK & REPORT ALERT!"));
+              ImGui::TextColored(pureRed, "%s", tr("ئاگاداری مەترسی، پشکنین و ڕیپۆرت! (بێ کڕاش)", "ئاگەهداریا مەترسیێ، پشکنینێ و ریپۆرتی! (بێ کڕاش)", "RISK, SCAN & REPORT ALERT! (NO CRASH)"));
               ImGui::SetWindowFontScale(1.0f);
-              ImGui::SameLine(340.0f);
-              ImGui::TextColored(goldCol, "%d s", secLeft);
+              ImGui::SameLine(375.0f);
+              ImGui::TextColored(pureRed, "NO-CRASH");
               ImGui::Separator();
               ImGui::Spacing();
 
               const char* reasonText = tr(
-                  "جووڵەی زۆری ئایم یان نیشانەی مەترسی تۆمار کراوە؛ ESP لادراوە و کاتی دەرچوون دەژمێردرێت.",
-                  "لڤینا زێدە یا ئایمی یان نیشانا مەترسیێ هاتە تۆمارکرن؛ ESP رابوو و دەمێ دەرکەفتنێ دهێتە هژمارتن.",
-                  "High aim snap or risk signal detected; ESP hidden and safe auto-exit countdown active."
+                  "جووڵەی زۆری ئایم یان نیشانەی مەترسی تۆمار کراوە؛ ESP لادراوە و میمۆری ڕاگیراوە بەبێ کڕاش.",
+                  "لڤینا زێدە یا ئایمی یان نیشانا مەترسیێ هاتە تۆمارکرن؛ ESP رابوو و میمۆری هاتە راگرتن بێ کڕاش.",
+                  "High aim snap or risk signal detected; ESP hidden and memory mods paused with zero crash."
               );
               if (g_RiskReasonCode == 2) {
                   reasonText = tr(
-                      "تەقە و لێدانی زۆر خێرا لە ماوەیەکی کورتدا تۆمار کراوە؛ بۆ پاراستن دەردەچین.",
-                      "تەقە و لێدانا گەلەک بلەز د دەمەکێ کێم دا هاتە تۆمارکرن؛ بۆ پاراستنێ دەرکەڤە.",
-                      "Rapid firing/engagement streak detected; exiting to protect account behavior."
+                      "تەقە و لێدانی زۆر خێرا لە ماوەیەکی کورتدا تۆمار کراوە؛ بۆ پاراستن میمۆری ڕاگیراوە بەبێ کڕاش.",
+                      "تەقە و لێدانا گەلەک بلەز د دەمەکێ کێم دا هاتە تۆمارکرن؛ بۆ پاراستنێ میمۆری هاتە راگرتن بێ کڕاش.",
+                      "Rapid firing streak detected; memory mods paused safely without crashing the game."
                   );
               } else if (g_RiskReasonCode == 3) {
                   reasonText = tr(
-                      "نیشانەی چاودێریکردن (Spectate) یان مەترسی ڕیپۆرت تۆمار کراوە؛ ESP لادراوە بۆ پاراستن.",
-                      "نیشانا چاڤدێریکرنێ یان مەترسیا ریپۆرتی هاتە تۆمارکرن؛ ESP رابوو بۆ پاراستنێ.",
-                      "Spectator/report risk signal detected; ESP hidden and exit countdown started."
+                      "نیشانەی چاودێریکردن (Spectate) یان مەترسی ڕیپۆرت تۆمار کراوە؛ ESP لادراوە بۆ پاراستن بەبێ کڕاش.",
+                      "نیشانا چاڤدێریکرنێ یان مەترسیا ریپۆرتی هاتە تۆمارکرن؛ ESP رابوو بۆ پاراستنێ بێ کڕاش.",
+                      "Spectator/report risk signal detected; ESP auto-hidden safely without crashing."
+                  );
+              } else if (g_RiskReasonCode == 4) {
+                  reasonText = tr(
+                      "دوژمن زۆر لێت نزیک بووەتەوە؛ تەنها ئاگادارکردنەوەی سوور چالاکە و یاری کڕاش ناکات.",
+                      "دوژمن گەلەک ل تە نێزیک بوو؛ بتنێ ئاگەهدارکرنا سوور کارایە و یاری کڕاش ناکەت.",
+                      "Close-range enemy detected; red alert active with zero crash or force-exit."
+                  );
+              } else if (g_RiskReasonCode == 5) {
+                  reasonText = tr(
+                      "پشکنین یان فێڵێکی نوێی دژە-باند تۆمار کراوە؛ تەنها ئاگادارکردنەوەی سوور دەدرێت بەبێ کڕاش.",
+                      "پشکنین یان فێلەکێ نوی یێ دژی-باندی هاتە تۆمارکرن؛ بتنێ ئاگەهدارکرنا سوور دهێتە دان بێ کڕاش.",
+                      "New anti-cheat scan or detection probe observed; red alert shown without crashing."
                   );
               }
-              ImGui::TextWrapped("%s", reasonText);
+              ImGui::TextColored(pureRed, "%s", reasonText);
               ImGui::Spacing();
 
               if (ImGui::BeginTable("##mh_risk_tbl", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
@@ -918,15 +936,15 @@ jobs:
 
                   ImGui::TableNextRow();
                   ImGui::TableNextColumn();
-                  ImGui::TextColored(goldCol, "%s", tr("کاتی گەڕانەوە", "دەمێ دەرکەفتنێ", "Auto-Exit Timer"));
+                  ImGui::TextColored(pureRed, "%s", tr("دۆخی یاری", "رەوشا یاریێ", "Game Stability"));
                   ImGui::TableNextColumn();
-                  ImGui::TextColored(warnRed, "%d %s", secLeft, tr("چرکەی تر بۆ داخستنی یاری", "چرکەیێن دی بۆ داخستنا یاریێ", "seconds remaining before safe exit"));
+                  ImGui::TextColored(pureRed, "%s", tr("بێ کڕاش — یاری بەردەوامە", "بێ کڕاش — یاری یا بەردەوامە", "Zero Crash — Game Stays Open"));
 
                   ImGui::TableNextRow();
                   ImGui::TableNextColumn();
-                  ImGui::TextColored(safeCol, "%s", tr("دۆخی ESP و لۆگ", "رەوشا ESP و لۆگان", "ESP & Log Shield"));
+                  ImGui::TextColored(pureRed, "%s", tr("دۆخی ESP و لۆگ", "رەوشا ESP و لۆگان", "ESP & Log Shield"));
                   ImGui::TableNextColumn();
-                  ImGui::Text("%s", tr("ESP لادرا + لۆگ پاک دەکرێتەوە", "ESP رابوو + لۆگ دهێنە پاقژکرن", "ESP auto-hidden + logs cleaned"));
+                  ImGui::TextColored(pureRed, "%s", tr("ESP لادرا + لۆگ پاک دەکرێتەوە", "ESP رابوو + لۆگ دهێنە پاقژکرن", "ESP auto-hidden + logs cleaned"));
 
                   ImGui::EndTable();
               }
@@ -934,15 +952,16 @@ jobs:
               ImGui::Spacing();
               ImGui::Spacing();
 
-              if (ImGui::Button(tr("دەرچوونی دەستبەجێ (پارێزراو)", "دەرکەفتنا ئێکسەر (پاراستی)", "EXIT NOW (PROTECT)"), ImVec2(220.0f, 30.0f))) {
-                  PerformSafeProtectiveExit();
-              }
-              ImGui::SameLine(0.0f, 14.0f);
-              if (ImGui::Button(tr("پاشگەزبوونەوە (15 چرکە)", "پاشگەزبوون (15 چرکە)", "STAY (15s COOLDOWN)"), ImVec2(210.0f, 30.0f))) {
+              if (ImGui::Button(tr("تێگەیشتم و بەردەوامبوون (15 چرکە)", "تێگەهشتم و بەردەوامبوون (15 چرکە)", "OK — CONTINUE (15s COOLDOWN)"), ImVec2(275.0f, 30.0f))) {
                   g_RiskAlertActive = false;
                   g_EspHiddenBySpectate = false;
                   g_RiskScore = 0;
                   g_RiskCooldownUntilMs = nowMs + 15000ULL;
+              }
+              ImGui::SameLine(0.0f, 12.0f);
+              if (ImGui::Button(tr("شاردنەوەی ئاگاداری", "ڤەشارتنا ئاگەهداریێ", "HIDE ALERT"), ImVec2(175.0f, 30.0f))) {
+                  g_RiskAlertActive = false;
+                  g_RedLiveAlertText[0] = '\0';
               }
 
               ImGui::End();
@@ -1298,6 +1317,7 @@ jobs:
               const ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
               const ImVec4 cyanCol = ImVec4(0.00f, 0.88f, 1.00f, 1.0f);
               const ImVec4 safeCol = ImVec4(0.15f, 0.95f, 0.45f, 1.0f);
+              const ImVec4 redAlertCol = ImVec4(1.00f, 0.12f, 0.12f, 1.0f);
 
               if (Settings::Tab == 1) {{
                   ImGui::BeginChild("##home_left", ImVec2(halfW, bodyH), true);
@@ -1308,7 +1328,7 @@ jobs:
                           configManager::putBoolean(config, "settings", "specHideEsp", g_SpectateAutoHideESP);
                       }}
                       ImGui::Spacing();
-                      if (MHToggle({tr_fmt("پارێزەری خۆکاری دژە-باند", "پارێزەرێ خۆکار یێ دژی-باندی", "Auto-Exit Risk Guard", "##rg_on")}, &g_RiskGuardEnabled)) {{
+                      if (MHToggle({tr_fmt("ئاگادارکردنەوەی سووری بێ کڕاش", "ئاگەهدارکرنا سوور یا بێ کڕاش", "No-Crash Red Risk Alert", "##rg_on")}, &g_RiskGuardEnabled)) {{
                           configManager::putBoolean(config, "settings", "riskGuard", g_RiskGuardEnabled);
                       }}
                       ImGui::Spacing();
@@ -1344,7 +1364,7 @@ jobs:
                       if (g_GuestResetDone && g_GuestStatusMsg[0] != '\0') {{
                           ImGui::TextColored(safeCol, "%s", g_GuestStatusMsg);
                       }} else {{
-                          ImGui::TextColored(g_EspHiddenBySpectate ? ImVec4(1.0f, 0.35f, 0.35f, 1.0f) : safeCol, "%s: %d/100", {tr_fmt("مەترسی", "مەترسی", "Risk")}, g_RiskScore);
+                          ImGui::TextColored((g_EspHiddenBySpectate || g_RiskAlertActive) ? redAlertCol : safeCol, "%s: %d/100", {tr_fmt("مەترسی", "مەترسی", "Risk")}, g_RiskScore);
                       }}
                   }}
                   ImGui::EndChild();
@@ -1830,7 +1850,7 @@ jobs:
           """)
           code, _ = replace_func(code, r"UWorld\s*\*\s*GetFullWorld\s*\(\s*\)\s*\{", new_getfullworld)
 
-          # 12. Dual-Mode Engine + Spectate/Report Auto-Hide ESP + Risk Guard
+          # 12. Dual-Mode Engine + Spectate/Report Auto-Hide ESP + No-Crash Red Risk Alert
           new_renderesp = textwrap.dedent("""\
           struct MHPlayerMeta {
               bool isVisible;
@@ -1903,7 +1923,7 @@ jobs:
               uint64_t nowMs = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
 
-              // Detect Spectators / Watchers and Auto-Hide ESP to prevent ban
+              // Detect Spectators / Watchers and Auto-Hide ESP to prevent ban (No Crash)
               int specCount = MHMem::GetSpectatorCountImpl(localPlayer, 0);
               if (specCount <= 0) {
                   specCount = MHMem::GetSpectatorCountImpl(localPlayerController, 0);
@@ -1913,6 +1933,11 @@ jobs:
               if (g_SpectateAutoHideESP && specCount > 0 && nowMs >= g_RiskCooldownUntilMs) {
                   g_EspHiddenBySpectate = true;
                   g_RiskScore = std::max(g_RiskScore, 100);
+                  PostRedLiveAlert(
+                      tr("ئاگاداری: چاودێری تۆمار کرا — ESP لادرا بەبێ کڕاش", "ئاگەهداری: چاڤدێری هاتە تۆمارکرن — ESP رابوو بێ کڕاش", "RED ALERT: Spectator Detected — ESP Auto-Hidden (No Crash)"),
+                      nowMs,
+                      5000ULL
+                  );
                   TriggerRiskAlert(3, nowMs);
               } else if (!g_RiskAlertActive) {
                   g_EspHiddenBySpectate = false;
@@ -2175,6 +2200,16 @@ jobs:
                       if (isBot) totalBots++;
                       else totalEnemies++;
 
+                      if (g_RiskGuardEnabled && !isBot && distM <= 18.0f && nowMs >= g_RiskCooldownUntilMs) {
+                          static uint64_t s_LastCloseWarnMs = 0;
+                          if (nowMs - s_LastCloseWarnMs >= 5000ULL) {
+                              s_LastCloseWarnMs = nowMs;
+                              char cWarn[192];
+                              snprintf(cWarn, sizeof(cWarn), "ئاگاداری سوور: دوژمن لە دووری %.0f مەتر نزیک بووەوە (بێ کڕاش)", distM);
+                              PostRedLiveAlert(cWarn, nowMs, 3500ULL);
+                          }
+                      }
+
                       auto &meta = g_SharedMetaCache[Player->PlayerKey];
                       if (meta.cachedName[0] == '\0') {
                           if (isBot) {
@@ -2267,18 +2302,36 @@ jobs:
                   }
               }
 
-              // Behavioral Risk Monitor (Hides ESP on Spectate/Report alert + 5s Safe Auto-Exit)
-              if (g_RiskGuardEnabled && g_MainAccountMode && !g_RiskAlertActive && nowMs >= g_RiskCooldownUntilMs) {
+              // Behavioral & Anti-Cheat Scan Monitor (Red Alert Only — Zero Crash)
+              if (g_RiskGuardEnabled && !g_RiskAlertActive && nowMs >= g_RiskCooldownUntilMs) {
                   static float s_PrevYaw = 0.0f;
                   static uint64_t s_LastSampleMs = 0;
                   static int s_FireBursts = 0;
                   static bool s_WasFiring = false;
+                  static int s_LastObjNum = 0;
+
+                  if (IsSafePtr(UObject::GUObjectArray)) {
+                      int curObjNum = UObject::GUObjectArray->ObjObjects.Num();
+                      if (s_LastObjNum > 0 && std::abs(curObjNum - s_LastObjNum) > 12000) {
+                          PostRedLiveAlert(
+                              tr("ئاگاداری سوور: پشکنین یان فێڵێکی نوێی دژە-باند تۆمار کرا (بێ کڕاش)", "ئاگەهداری سوور: پشکنین یان فێلەکێ نوی یێ دژی-باندی هاتە تۆمارکرن (بێ کڕاش)", "RED ALERT: New Anti-Cheat Scan / Probe Detected (No Crash)"),
+                              nowMs,
+                              4500ULL
+                          );
+                      }
+                      s_LastObjNum = curObjNum;
+                  }
 
                   if (s_LastSampleMs > 0 && (nowMs - s_LastSampleMs) >= 120ULL && (nowMs - s_LastSampleMs) <= 1000ULL) {
                       float dyaw = std::fabs(camRot.Yaw - s_PrevYaw);
                       if (dyaw > 180.0f) dyaw = 360.0f - dyaw;
                       if (dyaw > 145.0f && preferences.Config.SilentAim.AimBot) {
                           g_RiskScore += 24;
+                          PostRedLiveAlert(
+                              tr("ئاگاداری سوور: جووڵەی زۆری ئایم تۆمار کرا — پارێزەری بێ کڕاش چالاکە", "ئاگەهداری سوور: لڤینا زێدە یا ئایمی هاتە تۆمارکرن — پارێزەرێ بێ کڕاش کارایە", "RED ALERT: High Aim Snap Detected — No-Crash Shield Active"),
+                              nowMs,
+                              3500ULL
+                          );
                           if (g_RiskScore >= 100) {
                               if (g_SpectateAutoHideESP) g_EspHiddenBySpectate = true;
                               TriggerRiskAlert(1, nowMs);
@@ -2296,6 +2349,11 @@ jobs:
                       if (s_FireBursts >= 14) {
                           s_FireBursts = 0;
                           g_RiskScore += 35;
+                          PostRedLiveAlert(
+                              tr("ئاگاداری سوور: تەقەی زۆر خێرا تۆمار کرا — پارێزەری بێ کڕاش چالاکە", "ئاگەهداری سوور: تەقەیا گەلەک بلەز هاتە تۆمارکرن — پارێزەرێ بێ کڕاش کارایە", "RED ALERT: Rapid Fire Streak Detected — No-Crash Shield Active"),
+                              nowMs,
+                              3500ULL
+                          );
                           if (g_RiskScore >= 100) {
                               if (g_SpectateAutoHideESP) g_EspHiddenBySpectate = true;
                               TriggerRiskAlert(2, nowMs);
