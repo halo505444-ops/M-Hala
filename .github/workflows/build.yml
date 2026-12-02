@@ -428,22 +428,14 @@ jobs:
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
               code = f.read().replace("\r\n", "\n")
 
-          # Auto-detect exact ULevel Actors offset/member from original getActors() or SDK header
+          # Auto-detect ULevel::Actors offset from original getActors()
           actors_offset_hex = "0x98"
-          has_actors_member = False
-          eng_hpp = "build_work/ENGINE/SDK/MUELLER-IOS_Engine_classes.hpp"
-          if os.path.exists(eng_hpp):
-              with open(eng_hpp, "r", encoding="utf-8", errors="ignore") as ef:
-                  eng_txt = ef.read()
-              m_ulvl = re.search(r"class\s+ULevel\b[\s\S]{0,2500}?\};", eng_txt)
-              if m_ulvl and re.search(r"\bActors\s*;", m_ulvl.group(0)):
-                  has_actors_member = True
           m_orig_ga = re.search(r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{([\s\S]{0,1200}?)\}", code)
           if m_orig_ga:
               m_off = re.search(r"\+\s*(0x[0-9a-fA-F]+)", m_orig_ga.group(1))
               if m_off:
                   actors_offset_hex = m_off.group(1)
-          print(f"Detected ULevel Actors: has_member={has_actors_member}, offset={actors_offset_hex}")
+          print(f"Detected ULevel Actors offset={actors_offset_hex}")
 
           # 4. Add standard C++ headers
           extra_headers = textwrap.dedent("""\
@@ -612,146 +604,214 @@ jobs:
           namespace Settings""")
           code = code.replace("namespace Settings", ui_and_metal_esp, 1)
 
-          # 8. Inject SFINAE-safe Option 2 Hybrid Metal ESP + Aimbot + iPad View at FILE SCOPE
-          actors_expr = "level->Actors" if has_actors_member else f"(*(TArray<AActor *> *)((uintptr_t)level + {actors_offset_hex}))"
+          # 8. Inject SFINAE-Safe Option 2 Hybrid Metal ESP + Aimbot + iPad View at FILE SCOPE
+          metal_renderer_fn = textwrap.dedent("""\
+          namespace MHSDK {
+              template <typename G>
+              auto GetUObjImpl(G& arr, int idx, int) -> decltype(arr.GetByIndex(idx)) {
+                  return arr.GetByIndex(idx);
+              }
+              template <typename G>
+              auto GetUObjImpl(G& arr, int idx, long) -> decltype(arr[idx].Object) {
+                  return arr[idx].Object;
+              }
+              template <typename G>
+              UObject* GetUObj(G& arr, int idx) {
+                  return GetUObjImpl(arr, idx, 0);
+              }
 
-          metal_renderer_fn = textwrap.dedent(f"""\
-          namespace MHSDK {{
+              template <typename G>
+              auto GetNameEntImpl(G* g, int idx, int) -> decltype(g->GetById(idx)) {
+                  return g->GetById(idx);
+              }
+              template <typename G>
+              auto GetNameEntImpl(G* g, int idx, long) -> decltype((*g)[idx]) {
+                  return (*g)[idx];
+              }
+              template <typename G>
+              void* GetNameEntImpl(G*, int, ...) {
+                  return nullptr;
+              }
+
+              template <typename E>
+              auto ReadAnsiImpl(E* e, int) -> decltype(e->GetAnsiName()) {
+                  return e->GetAnsiName();
+              }
+              template <typename E>
+              auto ReadAnsiImpl(E* e, long) -> decltype(e->AnsiName) {
+                  return e->AnsiName;
+              }
+              template <typename E>
+              const char* ReadAnsiImpl(E*, ...) {
+                  return nullptr;
+              }
+
+              template <typename G>
+              const char* LookupFName(G* gnames, int idx) {
+                  if (!gnames) return nullptr;
+                  auto ent = GetNameEntImpl(gnames, idx, 0);
+                  if (!ent) return nullptr;
+                  return ReadAnsiImpl(ent, 0);
+              }
+
               template <typename PC>
               auto ProjectImpl(PC* pc, const FVector& w, FVector2D& out, int)
-                  -> decltype(pc->ProjectWorldLocationToScreen(w, false, &out)) {{
+                  -> decltype(pc->ProjectWorldLocationToScreen(w, false, &out)) {
                   return pc->ProjectWorldLocationToScreen(w, false, &out);
-              }}
+              }
               template <typename PC>
               auto ProjectImpl(PC* pc, const FVector& w, FVector2D& out, long)
-                  -> decltype(pc->ProjectWorldLocationToScreen(w, &out, false)) {{
+                  -> decltype(pc->ProjectWorldLocationToScreen(w, &out, false)) {
                   return pc->ProjectWorldLocationToScreen(w, &out, false);
-              }}
+              }
               template <typename PC>
-              bool Project2D(PC* pc, const FVector& w, FVector2D& out) {{
+              bool Project2D(PC* pc, const FVector& w, FVector2D& out) {
                   if (!pc) return false;
                   return ProjectImpl(pc, w, out, 0);
-              }}
+              }
 
               template <typename T>
-              auto GetActorsImpl(T* lvl, int) -> decltype(&lvl->Actors) {{
+              auto GetActorsImpl(T* lvl, int) -> decltype(&lvl->Actors) {
                   return &lvl->Actors;
-              }}
+              }
               template <typename T>
-              TArray<AActor *>* GetActorsImpl(T* lvl, long) {{
-                  return (TArray<AActor *> *)((uintptr_t)lvl + {actors_offset_hex});
-              }}
+              TArray<AActor *>* GetActorsImpl(T* lvl, long) {
+                  return (TArray<AActor *> *)((uintptr_t)lvl + __ACTORS_OFFSET__);
+              }
               template <typename T>
-              TArray<AActor *>* GetActors(T* lvl) {{
+              TArray<AActor *>* GetActors(T* lvl) {
                   if (!lvl) return nullptr;
                   return GetActorsImpl(lvl, 0);
-              }}
+              }
 
               template <typename C>
-              auto SetRotImpl(C* pc, const FRotator& r, int) -> decltype(pc->SetControlRotation(r), void()) {{
+              auto SetFOVImpl(C* pc, float v, int) -> decltype(pc->FOV(v), void()) {
+                  pc->FOV(v);
+              }
+              template <typename C>
+              void SetFOVImpl(C*, float, long) {}
+              template <typename C>
+              void SetFOV(C* pc, float v) {
+                  if (pc) SetFOVImpl(pc, v, 0);
+              }
+
+              template <typename M>
+              auto BonePosImpl(M* mesh, const FName& fn, int) -> decltype(mesh->GetSocketLocation(fn)) {
+                  return mesh->GetSocketLocation(fn);
+              }
+              template <typename M>
+              FVector BonePosImpl(M*, const FName&, long) {
+                  return FVector{0.f, 0.f, 0.f};
+              }
+              template <typename M>
+              FVector GetBonePos(M* mesh, const FName& fn) {
+                  if (!mesh) return FVector{0.f, 0.f, 0.f};
+                  return BonePosImpl(mesh, fn, 0);
+              }
+
+              template <typename C>
+              auto SetRotImpl(C* pc, const FRotator& r, int) -> decltype(pc->SetControlRotation(r), void()) {
                   pc->SetControlRotation(r);
-              }}
+              }
               template <typename C>
-              auto SetRotImpl(C* pc, const FRotator& r, long) -> decltype(pc->ControlRotation = r, void()) {{
+              auto SetRotImpl(C* pc, const FRotator& r, long) -> decltype(pc->ControlRotation = r, void()) {
                   pc->ControlRotation = r;
-              }}
+              }
               template <typename C>
-              void SetRot(C* pc, const FRotator& r) {{
+              void SetRot(C* pc, const FRotator& r) {
                   if (pc) SetRotImpl(pc, r, 0);
-              }}
+              }
 
               template <typename C>
-              auto GetRotImpl(C* pc, int) -> decltype(pc->GetControlRotation()) {{
+              auto GetRotImpl(C* pc, int) -> decltype(pc->GetControlRotation()) {
                   return pc->GetControlRotation();
-              }}
+              }
               template <typename C>
-              auto GetRotImpl(C* pc, long) -> decltype(pc->ControlRotation) {{
+              auto GetRotImpl(C* pc, long) -> decltype(pc->ControlRotation) {
                   return pc->ControlRotation;
-              }}
+              }
               template <typename C>
-              FRotator GetRot(C* pc) {{
-                  if (!pc) return FRotator{{0.f, 0.f, 0.f}};
+              FRotator GetRot(C* pc) {
+                  if (!pc) return FRotator{0.f, 0.f, 0.f};
                   return GetRotImpl(pc, 0);
-              }}
+              }
 
               template <typename P>
-              auto IsFiringImpl(P* p, int) -> decltype((bool)p->bIsWeaponFiring) {{ return (bool)p->bIsWeaponFiring; }}
+              auto IsFiringImpl(P* p, int) -> decltype((bool)p->bIsWeaponFiring) { return (bool)p->bIsWeaponFiring; }
               template <typename P>
-              bool IsFiringImpl(P*, long) {{ return false; }}
+              bool IsFiringImpl(P*, long) { return false; }
 
               template <typename P>
-              auto IsADSImpl(P* p, int) -> decltype((bool)p->bIsGunADS) {{ return (bool)p->bIsGunADS; }}
+              auto IsADSImpl(P* p, int) -> decltype((bool)p->bIsGunADS) { return (bool)p->bIsGunADS; }
               template <typename P>
-              bool IsADSImpl(P*, long) {{ return false; }}
+              bool IsADSImpl(P*, long) { return false; }
 
               template <typename P>
-              auto GetNameImpl(P* p, int) -> decltype(p->PlayerName.ToString()) {{ return p->PlayerName.ToString(); }}
+              auto GetNameImpl(P* p, int) -> decltype(p->PlayerName.ToString()) { return p->PlayerName.ToString(); }
               template <typename P>
-              std::string GetNameImpl(P*, long) {{ return std::string(); }}
-          }}
+              std::string GetNameImpl(P*, long) { return std::string(); }
+          }
 
-          enum MHBoneIdx {{
+          enum MHBoneIdx {
               B_HEAD = 0, B_NECK, B_SPINE, B_PELVIS,
               B_UARM_L, B_LARM_L, B_HAND_L,
               B_UARM_R, B_LARM_R, B_HAND_R,
               B_THIGH_L, B_CALF_L, B_FOOT_L,
               B_THIGH_R, B_CALF_R, B_FOOT_R,
               B_COUNT
-          }};
+          };
 
           static FName g_BoneFNames[B_COUNT];
           static bool g_BonesReady = false;
 
-          static void InitBoneFNames() {{
+          static void InitBoneFNames() {
               if (g_BonesReady || !FName::GNames) return;
-              static const char* kBoneNames[B_COUNT] = {{
+              static const char* kBoneNames[B_COUNT] = {
                   "Head", "neck_01", "spine_02", "pelvis",
                   "upperarm_l", "lowerarm_l", "hand_l",
                   "upperarm_r", "lowerarm_r", "hand_r",
                   "thigh_l", "calf_l", "foot_l",
                   "thigh_r", "calf_r", "foot_r"
-              }};
+              };
               int total = FName::GNames->Num();
               if (total <= 0 || total > 600000) return;
               int found = 0;
-              for (int i = 0; i < total && found < B_COUNT; i++) {{
-                  auto *entry = FName::GNames->GetById(i);
-                  if (!entry) continue;
-                  const char *nm = entry->GetAnsiName();
+              for (int i = 0; i < total && found < B_COUNT; i++) {
+                  const char *nm = MHSDK::LookupFName(FName::GNames, i);
                   if (!nm) continue;
-                  for (int b = 0; b < B_COUNT; b++) {{
-                      if (g_BoneFNames[b].ComparisonIndex == 0 && strcmp(nm, kBoneNames[b]) == 0) {{
+                  for (int b = 0; b < B_COUNT; b++) {
+                      if (g_BoneFNames[b].ComparisonIndex == 0 && strcmp(nm, kBoneNames[b]) == 0) {
                           g_BoneFNames[b].ComparisonIndex = i;
                           g_BoneFNames[b].Number = 0;
                           found++;
                           break;
-                      }}
-                  }}
-              }}
+                      }
+                  }
+              }
               if (found > 0) g_BonesReady = true;
-          }}
+          }
 
-          static UWorld* FindSafeUWorld() {{
+          static UWorld* FindSafeUWorld() {
               if (!g_SDKReady || !UObject::GUObjectArray) return nullptr;
               auto &gobjects = UObject::GUObjectArray->ObjObjects;
               int total = gobjects.Num();
               if (total <= 1000 || total > 600000) return nullptr;
               UClass *worldClass = UWorld::StaticClass();
               if (!worldClass) return nullptr;
-              for (int i = total - 1; i >= 0; i--) {{
-                  auto obj = gobjects.GetByIndex(i);
+              for (int i = total - 1; i >= 0; i--) {
+                  UObject *obj = MHSDK::GetUObj(gobjects, i);
                   if (!IsValidAddress((kaddr)obj)) continue;
-                  if (obj->IsA(worldClass)) {{
+                  if (obj->IsA(worldClass)) {
                       UWorld *w = (UWorld *)obj;
-                      if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {{
+                      if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {
                           return w;
-                      }}
-                  }}
-              }}
+                      }
+                  }
+              }
               return nullptr;
-          }}
+          }
 
-          static void RenderOption2MetalESP() {{
+          static void RenderOption2MetalESP() {
               ImDrawList* bg = ImGui::GetBackgroundDrawList();
               if (!bg) return;
 
@@ -760,18 +820,18 @@ jobs:
               ImVec2 center(disp.x * 0.5f, disp.y * 0.5f);
 
               // Draw Aimbot FOV Circle if enabled
-              if (ShowFov && preferences.Config.SilentAim.AimBot) {{
+              if (ShowFov && preferences.Config.SilentAim.AimBot) {
                   bg->AddCircle(center, preferences.Config.SilentAim.Fov, IM_COL32(245, 183, 0, 190), 64, 1.4f);
-              }}
+              }
 
               if (!g_SDKReady) return;
               if (!ESPPlayer && !preferences.Config.SilentAim.AimBot && !WideView) return;
 
               static UWorld *cachedWorld = nullptr;
               static int frameTick = 0;
-              if ((frameTick++ % 45) == 0 || !IsValidAddress((kaddr)cachedWorld)) {{
+              if ((frameTick++ % 45) == 0 || !IsValidAddress((kaddr)cachedWorld)) {
                   cachedWorld = FindSafeUWorld();
-              }}
+              }
               if (!IsValidAddress((kaddr)cachedWorld)) return;
 
               auto gameInst = cachedWorld->OwningGameInstance;
@@ -783,41 +843,39 @@ jobs:
               auto pc = lp->PlayerController;
               if (!IsValidAddress((kaddr)pc)) return;
 
-              g_PlayerController = pc;
               auto myPawn = pc->AcknowledgedPawn;
               ASTExtraPlayerCharacter *localChar = nullptr;
-              if (IsValidAddress((kaddr)myPawn) && myPawn->IsA(ASTExtraPlayerCharacter::StaticClass())) {{
+              if (IsValidAddress((kaddr)myPawn) && myPawn->IsA(ASTExtraPlayerCharacter::StaticClass())) {
                   localChar = (ASTExtraPlayerCharacter *)myPawn;
-                  g_LocalPlayer = localChar;
-              }}
+              }
 
               // iPad View (WideView)
               static bool prevWide = false;
-              if (WideView) {{
-                  pc->FOV((float)WideValue);
+              if (WideView) {
+                  MHSDK::SetFOV(pc, (float)WideValue);
                   prevWide = true;
-              }} else if (prevWide) {{
-                  pc->FOV(80.0f);
+              } else if (prevWide) {
+                  MHSDK::SetFOV(pc, 80.0f);
                   prevWide = false;
-              }}
+              }
 
               auto level = cachedWorld->PersistentLevel;
               if (!IsValidAddress((kaddr)level)) return;
               auto *actorsArr = MHSDK::GetActors(level);
               if (!IsValidAddress((kaddr)actorsArr)) return;
 
-              FVector myLoc{{0.f, 0.f, 0.f}};
-              if (localChar && IsValidAddress((kaddr)localChar->RootComponent)) {{
+              FVector myLoc{0.f, 0.f, 0.f};
+              if (localChar && IsValidAddress((kaddr)localChar->RootComponent)) {
                   myLoc = localChar->RootComponent->K2_GetComponentLocation();
-              }} else if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {{
+              } else if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
                   myLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
-              }}
+              }
 
               int myTeam = localChar ? localChar->TeamID : -1;
               int enemyCount = 0;
 
               float bestFovDist = preferences.Config.SilentAim.Fov;
-              FVector bestAimPos{{0.f, 0.f, 0.f}};
+              FVector bestAimPos{0.f, 0.f, 0.f};
               bool hasAimTarget = false;
 
               UClass *playerCls = ASTExtraPlayerCharacter::StaticClass();
@@ -826,7 +884,7 @@ jobs:
               int actorCount = actorsArr->Num();
               if (actorCount <= 0 || actorCount > 12000) return;
 
-              for (int i = 0; i < actorCount; i++) {{
+              for (int i = 0; i < actorCount; i++) {
                   AActor *actor = (*actorsArr)[i];
                   if (!IsValidAddress((kaddr)actor)) continue;
                   if (!actor->IsA(playerCls)) continue;
@@ -850,47 +908,47 @@ jobs:
 
                   enemyCount++;
 
-                  FVector headWorld{{rootLoc.X, rootLoc.Y, rootLoc.Z + 82.0f}};
-                  FVector footWorld{{rootLoc.X, rootLoc.Y, rootLoc.Z - 85.0f}};
-                  if (g_BonesReady && g_BoneFNames[B_HEAD].ComparisonIndex != 0 && IsValidAddress((kaddr)enemy->Mesh)) {{
-                      FVector hBone = enemy->Mesh->GetSocketLocation(g_BoneFNames[B_HEAD]);
-                      if (hBone.X != 0.f || hBone.Y != 0.f) {{
-                          headWorld = {{hBone.X, hBone.Y, hBone.Z + 14.0f}};
-                      }}
-                  }}
+                  FVector headWorld{rootLoc.X, rootLoc.Y, rootLoc.Z + 82.0f};
+                  FVector footWorld{rootLoc.X, rootLoc.Y, rootLoc.Z - 85.0f};
+                  if (g_BonesReady && g_BoneFNames[B_HEAD].ComparisonIndex != 0 && IsValidAddress((kaddr)enemy->Mesh)) {
+                      FVector hBone = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[B_HEAD]);
+                      if (hBone.X != 0.f || hBone.Y != 0.f) {
+                          headWorld = {hBone.X, hBone.Y, hBone.Z + 14.0f};
+                      }
+                  }
 
                   FVector2D head2D, foot2D;
                   bool headOnScreen = MHSDK::Project2D(pc, headWorld, head2D);
                   bool footOnScreen = MHSDK::Project2D(pc, footWorld, foot2D);
 
                   // Aimbot candidate selection
-                  if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {{
+                  if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {
                       bool skipAim = false;
                       if (preferences.Config.SilentAim.IgnoreBot && isBot) skipAim = true;
                       if (preferences.Config.SilentAim.IgnoreKnocked && enemy->Health <= 0.0f) skipAim = true;
-                      if (!skipAim) {{
+                      if (!skipAim) {
                           FVector aimWorld = headWorld;
                           if (Istargets == 1) aimWorld.Z -= 14.0f;
                           else if (Istargets == 2) aimWorld.Z -= 32.0f;
                           else if (Istargets == 3) aimWorld.Z -= 52.0f;
 
                           FVector2D aim2D;
-                          if (MHSDK::Project2D(pc, aimWorld, aim2D)) {{
+                          if (MHSDK::Project2D(pc, aimWorld, aim2D)) {
                               float fDist = std::hypot(aim2D.X - center.x, aim2D.Y - center.y);
-                              if (fDist < bestFovDist) {{
+                              if (fDist < bestFovDist) {
                                   bestFovDist = fDist;
                                   bestAimPos = aimWorld;
                                   hasAimTarget = true;
-                              }}
-                          }}
-                      }}
-                  }}
+                              }
+                          }
+                      }
+                  }
 
                   if (!ESPPlayer) continue;
 
                   // 360 Radar / Offscreen Alert
-                  if (Config.ESPMenu.Alert && (!headOnScreen || head2D.X < 0 || head2D.X > disp.x || head2D.Y < 0 || head2D.Y > disp.y)) {{
-                      if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {{
+                  if (Config.ESPMenu.Alert && (!headOnScreen || head2D.X < 0 || head2D.X > disp.x || head2D.Y < 0 || head2D.Y > disp.y)) {
+                      if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
                           float yawRad = pc->PlayerCameraManager->CameraCache.POV.Rotation.Yaw * (3.14159265f / 180.0f);
                           float ang = std::atan2(dy, dx) - yawRad;
                           float rad = 115.0f;
@@ -898,9 +956,9 @@ jobs:
                           ImU32 alertCol = isBot ? IM_COL32(255, 255, 255, 220) : IM_COL32(255, 65, 65, 240);
                           bg->AddCircleFilled(dotPos, 5.5f, alertCol);
                           bg->AddCircle(dotPos, 7.0f, IM_COL32(0, 0, 0, 200), 16, 1.5f);
-                      }}
+                      }
                       continue;
-                  }}
+                  }
 
                   if (!headOnScreen || !footOnScreen) continue;
 
@@ -915,37 +973,37 @@ jobs:
                   ImU32 accentGold = IM_COL32(245, 183, 0, 255);
 
                   // Snapline
-                  if (Config.ESPMenu.Line) {{
+                  if (Config.ESPMenu.Line) {
                       bg->AddLine(ImVec2(center.x, 38.0f), ImVec2(head2D.X, y1), mainCol, 1.3f);
-                  }}
+                  }
 
                   // 2D Box
-                  if (Config.ESPMenu.Box) {{
+                  if (Config.ESPMenu.Box) {
                       bg->AddRect(ImVec2(x1 - 1.0f, y1 - 1.0f), ImVec2(x2 + 1.0f, y2 + 1.0f), IM_COL32(0, 0, 0, 190), 2.0f, 0, 2.2f);
                       bg->AddRect(ImVec2(x1, y1), ImVec2(x2, y2), mainCol, 2.0f, 0, 1.4f);
-                  }}
+                  }
 
                   // Health Bar
-                  if (Config.ESPMenu.Health) {{
+                  if (Config.ESPMenu.Health) {
                       float maxHp = (enemy->HealthMax > 1.0f) ? enemy->HealthMax : 100.0f;
                       float hpFrac = std::clamp(enemy->Health / maxHp, 0.0f, 1.0f);
                       ImU32 hpCol = (hpFrac > 0.6f) ? IM_COL32(40, 235, 110, 255) : ((hpFrac > 0.25f) ? IM_COL32(250, 200, 20, 255) : IM_COL32(245, 55, 55, 255));
                       float barX = x1 - 5.0f;
                       bg->AddRectFilled(ImVec2(barX - 2.5f, y1), ImVec2(barX + 1.5f, y2), IM_COL32(10, 12, 18, 210));
                       bg->AddRectFilled(ImVec2(barX - 2.0f, y2 - boxH * hpFrac), ImVec2(barX + 1.0f, y2), hpCol);
-                  }}
+                  }
 
                   // Skeleton
-                  if (Config.ESPMenu.Skeleton && g_BonesReady && IsValidAddress((kaddr)enemy->Mesh)) {{
-                      auto drawBoneSeg = [&](MHBoneIdx b1, MHBoneIdx b2) {{
+                  if (Config.ESPMenu.Skeleton && g_BonesReady && IsValidAddress((kaddr)enemy->Mesh)) {
+                      auto drawBoneSeg = [&](MHBoneIdx b1, MHBoneIdx b2) {
                           if (g_BoneFNames[b1].ComparisonIndex == 0 || g_BoneFNames[b2].ComparisonIndex == 0) return;
-                          FVector w1 = enemy->Mesh->GetSocketLocation(g_BoneFNames[b1]);
-                          FVector w2 = enemy->Mesh->GetSocketLocation(g_BoneFNames[b2]);
+                          FVector w1 = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[b1]);
+                          FVector w2 = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[b2]);
                           FVector2D s1, s2;
-                          if (MHSDK::Project2D(pc, w1, s1) && MHSDK::Project2D(pc, w2, s2)) {{
+                          if (MHSDK::Project2D(pc, w1, s1) && MHSDK::Project2D(pc, w2, s2)) {
                               bg->AddLine(ImVec2(s1.X, s1.Y), ImVec2(s2.X, s2.Y), accentGold, 1.4f);
-                          }}
-                      }};
+                          }
+                      };
                       drawBoneSeg(B_HEAD, B_NECK);
                       drawBoneSeg(B_NECK, B_SPINE);
                       drawBoneSeg(B_SPINE, B_PELVIS);
@@ -961,38 +1019,38 @@ jobs:
                       drawBoneSeg(B_PELVIS, B_THIGH_R);
                       drawBoneSeg(B_THIGH_R, B_CALF_R);
                       drawBoneSeg(B_CALF_R, B_FOOT_R);
-                  }}
+                  }
 
                   // Team ID + Player Name Tag
-                  if (Config.ESPMenu.Name || Config.ESPMenu.TeamID) {{
-                      char infoBuf[128] = {{0}};
+                  if (Config.ESPMenu.Name || Config.ESPMenu.TeamID) {
+                      char infoBuf[128] = {0};
                       std::string pName = isBot ? "BOT" : MHSDK::GetNameImpl(enemy, 0);
                       if (pName.empty()) pName = isBot ? "BOT" : "Player";
-                      if (Config.ESPMenu.TeamID && Config.ESPMenu.Name) {{
+                      if (Config.ESPMenu.TeamID && Config.ESPMenu.Name) {
                           snprintf(infoBuf, sizeof(infoBuf), "[%d] %s", enemy->TeamID, pName.c_str());
-                      }} else if (Config.ESPMenu.TeamID) {{
+                      } else if (Config.ESPMenu.TeamID) {
                           snprintf(infoBuf, sizeof(infoBuf), "TEAM %d", enemy->TeamID);
-                      }} else {{
+                      } else {
                           snprintf(infoBuf, sizeof(infoBuf), "%s", pName.c_str());
-                      }}
+                      }
                       ImVec2 txtSz = ImGui::CalcTextSize(infoBuf);
                       float tx = head2D.X - txtSz.x * 0.5f;
                       float ty = y1 - txtSz.y - 5.0f;
                       bg->AddRectFilled(ImVec2(tx - 5.0f, ty - 2.0f), ImVec2(tx + txtSz.x + 5.0f, ty + txtSz.y + 2.0f), IM_COL32(10, 13, 20, 210), 4.0f);
                       bg->AddText(ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), infoBuf);
-                  }}
+                  }
 
                   // Distance
-                  if (Config.ESPMenu.Distance) {{
+                  if (Config.ESPMenu.Distance) {
                       char distBuf[32];
                       snprintf(distBuf, sizeof(distBuf), "%.0f m", distMeters);
                       ImVec2 dSz = ImGui::CalcTextSize(distBuf);
                       bg->AddText(ImVec2(head2D.X - dSz.x * 0.5f, y2 + 3.0f), accentGold, distBuf);
-                  }}
-              }}
+                  }
+              }
 
               // Enemy Counter Pill at Top Center
-              if (ESPPlayer && Config.ESPMenu.Enemies) {{
+              if (ESPPlayer && Config.ESPMenu.Enemies) {
                   char cntBuf[48];
                   snprintf(cntBuf, sizeof(cntBuf), "ENEMIES: %d", enemyCount);
                   ImVec2 cSz = ImGui::CalcTextSize(cntBuf);
@@ -1000,10 +1058,10 @@ jobs:
                   bg->AddRectFilled(ImVec2(bx, 12.0f), ImVec2(bx + cSz.x + 24.0f, 36.0f), IM_COL32(12, 15, 22, 225), 8.0f);
                   bg->AddRect(ImVec2(bx, 12.0f), ImVec2(bx + cSz.x + 24.0f, 36.0f), IM_COL32(245, 183, 0, 230), 8.0f, 0, 1.3f);
                   bg->AddText(ImVec2(bx + 12.0f, 16.0f), enemyCount > 0 ? IM_COL32(255, 85, 85, 255) : IM_COL32(60, 235, 130, 255), cntBuf);
-              }}
+              }
 
               // Smooth Aimbot Execution
-              if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsValidAddress((kaddr)pc->PlayerCameraManager)) {{
+              if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsValidAddress((kaddr)pc->PlayerCameraManager)) {
                   bool shouldAim = false;
                   bool isFiring = MHSDK::IsFiringImpl(localChar, 0);
                   bool isADS    = MHSDK::IsADSImpl(localChar, 0);
@@ -1012,15 +1070,15 @@ jobs:
                   else if (chedoaim == 2) shouldAim = isADS;
                   else if (chedoaim == 3) shouldAim = (isFiring || isADS);
 
-                  if (shouldAim) {{
+                  if (shouldAim) {
                       FVector camLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
-                      FVector delta{{bestAimPos.X - camLoc.X, bestAimPos.Y - camLoc.Y, bestAimPos.Z - camLoc.Z}};
+                      FVector delta{bestAimPos.X - camLoc.X, bestAimPos.Y - camLoc.Y, bestAimPos.Z - camLoc.Z};
                       float hyp = std::sqrt(delta.X * delta.X + delta.Y * delta.Y);
                       float targetPitch = -std::atan2(delta.Z, hyp) * (180.0f / 3.14159265f);
                       float targetYaw   =  std::atan2(delta.Y, delta.X) * (180.0f / 3.14159265f);
-                      if (isFiring) {{
+                      if (isFiring) {
                           targetPitch -= IsAimBotRecc * 0.45f;
-                      }}
+                      }
 
                       FRotator curRot = MHSDK::GetRot(pc);
                       float smooth = std::max(1.5f, AimBotSpeed);
@@ -1033,10 +1091,10 @@ jobs:
                       newRot.Yaw   += diffYaw / smooth;
                       newRot.Pitch += diffPitch / smooth;
                       MHSDK::SetRot(pc, newRot);
-                  }}
-              }}
-          }}
-          """)
+                  }
+              }
+          }
+          """).replace("__ACTORS_OFFSET__", actors_offset_hex)
 
           nf_check = code.find("ImGui::NewFrame();")
           if nf_check == -1:
@@ -1060,7 +1118,7 @@ jobs:
               1
           )
 
-          # 10. Build 100% Redesigned MAMAHALA Dashboard Menu
+          # 10. Build 100% Full MAMAHALA Dashboard Menu
           menu_code = f"""if (MenDeal == true)
           {{
               ApplyMAMAHALATheme();
