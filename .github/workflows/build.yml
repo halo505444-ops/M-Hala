@@ -112,7 +112,7 @@ jobs:
                   tail_pos += 1
               return src[:m.start()] + replacement.strip() + src[tail_pos:], 1
 
-          # --- Kurdish (Sorani & Badini) RTL Shaper with Full Ligatures (ڵ، ڕ، ێ، ۆ، گ، ک، پ، چ، ژ، ڤ) ---
+          # --- Kurdish (Sorani & Badini) RTL Shaper ---
           FORMS = {
               '\u0621': ('\uFE80', None, None, None),
               '\u0622': ('\uFE81', '\uFE82', None, None),
@@ -497,7 +497,7 @@ jobs:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
               print("Patched Bilingual Merged Font Loader (AvenirNext + GeezaPro): 1")
 
-          # 7. Inject Language Helper, Theme Applier, Custom Toggles & OPTION 2 HYBRID METAL ESP ENGINE
+          # 7. Inject Language Helper, Theme Applier, Custom Toggles
           ui_and_metal_esp = textwrap.dedent("""\
           static int MenuLang = 0; // 0 = Kurdish Sorani (Default), 1 = Kurdish Badini, 2 = English
           static bool g_SDKReady = false;
@@ -592,7 +592,7 @@ jobs:
           namespace Settings""")
           code = code.replace("namespace Settings", ui_and_metal_esp, 1)
 
-          # 8. Inject Option 2 Hybrid Metal ESP + Aimbot + iPad View renderer right before ImGui::NewFrame()
+          # 8. Inject Option 2 Hybrid Metal ESP + Aimbot + iPad View at FILE SCOPE (before @implementation)
           metal_renderer_fn = textwrap.dedent("""\
           static UWorld* FindSafeUWorld() {
               if (!g_SDKReady || !UObject::GUObjectArray) return nullptr;
@@ -731,9 +731,9 @@ jobs:
                       if (preferences.Config.SilentAim.IgnoreKnocked && enemy->Health <= 0.0f) skipAim = true;
                       if (!skipAim) {
                           FVector aimWorld = headWorld;
-                          if (Istargets == 1) aimWorld.Z -= 14.0f;      // Neck
-                          else if (Istargets == 2) aimWorld.Z -= 32.0f; // Chest
-                          else if (Istargets == 3) aimWorld.Z -= 52.0f; // Belly
+                          if (Istargets == 1) aimWorld.Z -= 14.0f;
+                          else if (Istargets == 2) aimWorld.Z -= 32.0f;
+                          else if (Istargets == 3) aimWorld.Z -= 52.0f;
 
                           FVector2D aim2D;
                           if (pc->ProjectWorldLocationToScreen(aimWorld, &aim2D, false)) {
@@ -896,9 +896,18 @@ jobs:
           }
           """)
 
+          nf_check = code.find("ImGui::NewFrame();")
+          if nf_check == -1:
+              raise RuntimeError("Could not find ImGui::NewFrame();")
+          impl_pos = code.rfind("@implementation", 0, nf_check)
+          if impl_pos != -1:
+              code = code[:impl_pos] + metal_renderer_fn + "\n\n" + code[impl_pos:]
+          else:
+              code = code.replace("namespace Settings", metal_renderer_fn + "\n\nnamespace Settings", 1)
+
           code = code.replace(
               "ImGui::NewFrame();",
-              metal_renderer_fn + "\n    ImGui::NewFrame();\n    RenderOption2MetalESP();",
+              "ImGui::NewFrame();\n    RenderOption2MetalESP();",
               1
           )
 
