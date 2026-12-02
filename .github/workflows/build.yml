@@ -750,6 +750,33 @@ jobs:
               auto GetNameImpl(P* p, int) -> decltype(p->PlayerName.ToString()) { return p->PlayerName.ToString(); }
               template <typename P>
               std::string GetNameImpl(P*, long) { return std::string(); }
+
+              template <typename P>
+              auto GetTeamImpl(P* p, int) -> decltype((int)p->TeamID) { return (int)p->TeamID; }
+              template <typename P>
+              int GetTeamImpl(P*, long) { return -1; }
+
+              template <typename P>
+              auto GetHealthImpl(P* p, int) -> decltype((float)p->Health) { return (float)p->Health; }
+              template <typename P>
+              float GetHealthImpl(P*, long) { return 100.f; }
+
+              template <typename P>
+              auto GetHealthMaxImpl(P* p, int) -> decltype((float)p->HealthMax) { return (float)p->HealthMax; }
+              template <typename P>
+              float GetHealthMaxImpl(P*, long) { return 100.f; }
+
+              template <typename P>
+              auto IsDeadImpl(P* p, int) -> decltype((bool)p->bDead) { return (bool)p->bDead; }
+              template <typename P>
+              bool IsDeadImpl(P*, long) { return false; }
+
+              template <typename P>
+              auto IsBotImpl(P* p, int) -> decltype((bool)p->bIsAI) { return (bool)p->bIsAI; }
+              template <typename P>
+              auto IsBotImpl(P* p, long) -> decltype((bool)p->bEnsure) { return (bool)p->bEnsure; }
+              template <typename P>
+              bool IsBotImpl(P*, ...) { return false; }
           }
 
           enum MHBoneIdx {
@@ -825,6 +852,7 @@ jobs:
               }
 
               if (!g_SDKReady) return;
+              if (!g_BonesReady && FName::GNames) InitBoneFNames();
               if (!ESPPlayer && !preferences.Config.SilentAim.AimBot && !WideView) return;
 
               static UWorld *cachedWorld = nullptr;
@@ -871,7 +899,7 @@ jobs:
                   myLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
               }
 
-              int myTeam = localChar ? localChar->TeamID : -1;
+              int myTeam = localChar ? MHSDK::GetTeamImpl(localChar, 0) : -1;
               int enemyCount = 0;
 
               float bestFovDist = preferences.Config.SilentAim.Fov;
@@ -891,10 +919,11 @@ jobs:
 
                   auto *enemy = (ASTExtraPlayerCharacter *)actor;
                   if (enemy == localChar) continue;
-                  if (enemy->bDead) continue;
-                  if (myTeam != -1 && enemy->TeamID == myTeam) continue;
+                  if (MHSDK::IsDeadImpl(enemy, 0)) continue;
+                  int enTeam = MHSDK::GetTeamImpl(enemy, 0);
+                  if (myTeam != -1 && enTeam == myTeam) continue;
 
-                  bool isBot = (bool)enemy->bIsAI;
+                  bool isBot = MHSDK::IsBotImpl(enemy, 0);
                   if (isBot && Config.ESPMenu.HideBot) continue;
 
                   if (!IsValidAddress((kaddr)enemy->RootComponent)) continue;
@@ -921,11 +950,14 @@ jobs:
                   bool headOnScreen = MHSDK::Project2D(pc, headWorld, head2D);
                   bool footOnScreen = MHSDK::Project2D(pc, footWorld, foot2D);
 
+                  float hpVal = MHSDK::GetHealthImpl(enemy, 0);
+                  float hpMax = MHSDK::GetHealthMaxImpl(enemy, 0);
+
                   // Aimbot candidate selection
                   if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {
                       bool skipAim = false;
                       if (preferences.Config.SilentAim.IgnoreBot && isBot) skipAim = true;
-                      if (preferences.Config.SilentAim.IgnoreKnocked && enemy->Health <= 0.0f) skipAim = true;
+                      if (preferences.Config.SilentAim.IgnoreKnocked && hpVal <= 0.0f) skipAim = true;
                       if (!skipAim) {
                           FVector aimWorld = headWorld;
                           if (Istargets == 1) aimWorld.Z -= 14.0f;
@@ -985,8 +1017,8 @@ jobs:
 
                   // Health Bar
                   if (Config.ESPMenu.Health) {
-                      float maxHp = (enemy->HealthMax > 1.0f) ? enemy->HealthMax : 100.0f;
-                      float hpFrac = std::clamp(enemy->Health / maxHp, 0.0f, 1.0f);
+                      float maxHp = (hpMax > 1.0f) ? hpMax : 100.0f;
+                      float hpFrac = std::clamp(hpVal / maxHp, 0.0f, 1.0f);
                       ImU32 hpCol = (hpFrac > 0.6f) ? IM_COL32(40, 235, 110, 255) : ((hpFrac > 0.25f) ? IM_COL32(250, 200, 20, 255) : IM_COL32(245, 55, 55, 255));
                       float barX = x1 - 5.0f;
                       bg->AddRectFilled(ImVec2(barX - 2.5f, y1), ImVec2(barX + 1.5f, y2), IM_COL32(10, 12, 18, 210));
@@ -1027,9 +1059,9 @@ jobs:
                       std::string pName = isBot ? "BOT" : MHSDK::GetNameImpl(enemy, 0);
                       if (pName.empty()) pName = isBot ? "BOT" : "Player";
                       if (Config.ESPMenu.TeamID && Config.ESPMenu.Name) {
-                          snprintf(infoBuf, sizeof(infoBuf), "[%d] %s", enemy->TeamID, pName.c_str());
+                          snprintf(infoBuf, sizeof(infoBuf), "[%d] %s", enTeam, pName.c_str());
                       } else if (Config.ESPMenu.TeamID) {
-                          snprintf(infoBuf, sizeof(infoBuf), "TEAM %d", enemy->TeamID);
+                          snprintf(infoBuf, sizeof(infoBuf), "TEAM %d", enTeam);
                       } else {
                           snprintf(infoBuf, sizeof(infoBuf), "%s", pName.c_str());
                       }
