@@ -437,7 +437,7 @@ jobs:
                   actors_offset_hex = m_off.group(1)
           print(f"Detected ULevel Actors offset={actors_offset_hex}")
 
-          # 4. Add standard C++ headers
+          # 4. Add standard C++ headers & global g_SDKReady flag at top of file
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
@@ -451,6 +451,7 @@ jobs:
           #include <unordered_set>
           #include <utility>
           #include <vector>
+          static bool g_SDKReady = false;
           """)
           code = extra_headers + code
 
@@ -512,7 +513,6 @@ jobs:
           # 7. Inject Language Helper, Theme Applier, Custom Toggles
           ui_and_metal_esp = textwrap.dedent("""\
           static int MenuLang = 0; // 0 = Kurdish Sorani (Default), 1 = Kurdish Badini, 2 = English
-          static bool g_SDKReady = false;
 
           static inline const char* Tr(const char* sorani, const char* badini, const char* english) {
               if (MenuLang == 0) return sorani;
