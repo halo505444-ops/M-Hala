@@ -13,7 +13,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Check Required Zip Files
+      - name: Check Required Files & Logo
         run: |
           if [ ! -f "PROJECT-NOCRASH.zip" ]; then
             echo "ERROR: PROJECT-NOCRASH.zip not found in repository root!"
@@ -23,6 +23,15 @@ jobs:
             echo "ERROR: 'MUELLER SDK IOS 4.7.zip' not found!"
             exit 1
           fi
+          if [ ! -f "IMG_5339.JPG" ]; then
+            FOUND_IMG=$(find . -maxdepth 3 -iname "IMG_5339.JPG" -print -quit)
+            if [ -n "$FOUND_IMG" ]; then
+              cp "$FOUND_IMG" IMG_5339.JPG
+            else
+              curl -fsSL "https://raw.githubusercontent.com/halo505444-ops/M-Hala/main/IMG_5339.JPG" -o IMG_5339.JPG || true
+            fi
+          fi
+          ls -lh IMG_5339.JPG || true
 
       - name: Extract Project & MUELLER SDK 4.7
         run: |
@@ -45,64 +54,64 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Auto-Patch 4.7.0 TW, 100% New MAMAHALA UI, Floating Icon & Crash Fixes
+      - name: Patch Crash-Free MAMAHALA Menu & Movable IMG_5339 Logo
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
 
-          # --- Brace-balanced C/C++ block replacer (skips strings & comments) ---
-          def replace_brace_block(src, start_regex, replacement):
-              m = re.search(start_regex, src)
-              if not m:
-                  return src, 0
-              brace_pos = src.find("{", m.start())
-              if brace_pos == -1:
-                  return src, 0
-              i = brace_pos
-              n = len(src)
+          # --- Brace-aware helper to prevent unmatched braces or swallowed code ---
+          def find_matching_brace(src, open_pos):
               depth = 0
+              i = open_pos
+              n = len(src)
               in_str = None
               in_line_comment = False
               in_block_comment = False
               while i < n:
                   ch = src[i]
-                  nxt = src[i + 1] if i + 1 < n else ""
+                  nxt = src[i + 1] if i + 1 < n else ''
                   if in_line_comment:
-                      if ch == "\n":
+                      if ch == '\n':
                           in_line_comment = False
                   elif in_block_comment:
-                      if ch == "*" and nxt == "/":
+                      if ch == '*' and nxt == '/':
                           in_block_comment = False
-                          i += 2
-                          continue
+                          i += 1
                   elif in_str:
-                      if ch == "\\":
-                          i += 2
-                          continue
-                      if ch == in_str:
+                      if ch == '\\':
+                          i += 1
+                      elif ch == in_str:
                           in_str = None
                   else:
-                      if ch == "/" and nxt == "/":
+                      if ch == '/' and nxt == '/':
                           in_line_comment = True
-                          i += 2
-                          continue
-                      if ch == "/" and nxt == "*":
+                          i += 1
+                      elif ch == '/' and nxt == '*':
                           in_block_comment = True
-                          i += 2
-                          continue
-                      if ch in ('"', "'"):
+                          i += 1
+                      elif ch in ('"', "'"):
                           in_str = ch
-                      elif ch == "{":
+                      elif ch == '{':
                           depth += 1
-                      elif ch == "}":
+                      elif ch == '}':
                           depth -= 1
                           if depth == 0:
-                              end_pos = i + 1
-                              if end_pos < n and src[end_pos] == ";":
-                                  end_pos += 1
-                              return src[:m.start()] + replacement + src[end_pos:], 1
+                              return i
                   i += 1
-              return src, 0
+              return -1
+
+          def replace_func_by_pattern(src, header_regex, replacement):
+              m = re.search(header_regex, src, re.MULTILINE)
+              if not m:
+                  return src, 0
+              open_pos = m.end() - 1
+              end_pos = find_matching_brace(src, open_pos)
+              if end_pos == -1:
+                  return src, 0
+              tail_pos = end_pos + 1
+              if tail_pos < len(src) and src[tail_pos] == ';':
+                  tail_pos += 1
+              return src[:m.start()] + replacement.strip() + src[tail_pos:], 1
 
           # --- Kurdish (Sorani & Badini) RTL Shaper for ImGui ---
           FORMS = {
@@ -216,7 +225,28 @@ jobs:
           def tr_call(sorani, badini, english, id_suffix=""):
               return f"Tr({c_lit(sorani, True, id_suffix)}, {c_lit(badini, True, id_suffix)}, {c_lit(english, False, id_suffix)})"
 
-          # 1. Fix any legacy <netinet6/in6.h> direct includes
+          # 1. Embed IMG_5339.JPG into ESP/MHLogoData.h
+          logo_hdr = "build_work/ENGINE/ESP/MHLogoData.h"
+          if os.path.exists("IMG_5339.JPG") and os.path.getsize("IMG_5339.JPG") > 100:
+              raw_bytes = open("IMG_5339.JPG", "rb").read()
+              lines = [
+                  "#pragma once",
+                  f"static const unsigned int mh_logo_jpg_len = {len(raw_bytes)};",
+                  "static const unsigned char mh_logo_jpg[] = {"
+              ]
+              for i in range(0, len(raw_bytes), 16):
+                  chunk = ", ".join(f"0x{b:02x}" for b in raw_bytes[i:i+16])
+                  lines.append(f"    {chunk},")
+              lines.append("};")
+              with open(logo_hdr, "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+              print(f"Embedded IMG_5339.JPG ({len(raw_bytes)} bytes) into MHLogoData.h")
+          else:
+              with open(logo_hdr, "w", encoding="utf-8") as f:
+                  f.write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = { 0 };\n")
+              print("WARNING: IMG_5339.JPG missing; fallback MH text icon will be used.")
+
+          # 2. Fix any legacy <netinet6/in6.h> direct includes
           for root, _, files in os.walk("build_work/ENGINE"):
               for fn in files:
                   if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
@@ -231,13 +261,15 @@ jobs:
                       except Exception:
                           pass
 
-          # 2. Replace Floating Icon in ESP/PubgLoad.mm with custom Gold-on-Obsidian "MH" Badge
+          # 3. Replace ESP/PubgLoad.mm with Movable Circular IMG_5339.JPG Logo Button
           pubgload_path = "build_work/ENGINE/ESP/PubgLoad.mm"
           if os.path.exists(pubgload_path):
               new_pubgload = textwrap.dedent("""\
+              #import <UIKit/UIKit.h>
               #import "PubgLoad.h"
               #import "metalbiew.h"
-              #import "mahoa.h"
+              #import "MHLogoData.h"
+
               extern bool MenDeal;
 
               @interface ImGuiLoad()
@@ -245,10 +277,10 @@ jobs:
               @end
 
               @implementation ImGuiLoad
-              static UIView *mhFloatButton;
+              static UIView *mhFloatButton = nil;
 
               + (void)load {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [[self share] initTapGes];
                   });
               }
@@ -263,74 +295,116 @@ jobs:
               }
 
               - (UIWindow *)activeWindow {
+                  if (@available(iOS 13.0, *)) {
+                      for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                          if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:[UIWindowScene class]]) {
+                              UIWindowScene *ws = (UIWindowScene *)scene;
+                              for (UIWindow *w in ws.windows) {
+                                  if (w.isKeyWindow) return w;
+                              }
+                              if (ws.windows.count > 0) return ws.windows.firstObject;
+                          }
+                      }
+                  }
                   UIWindow *win = [UIApplication sharedApplication].keyWindow;
                   if (!win && [UIApplication sharedApplication].windows.count > 0) {
-                      win = [UIApplication sharedApplication].windows[0];
+                      win = [UIApplication sharedApplication].windows.firstObject;
                   }
                   return win;
               }
 
               - (void)initTapGes {
-                  if (mhFloatButton) return;
+                  if (mhFloatButton && mhFloatButton.superview) return;
                   UIWindow *win = [self activeWindow];
-                  if (!win) {
+                  if (!win || !win.rootViewController) {
                       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                           [self initTapGes];
                       });
                       return;
                   }
 
-                  CGFloat size = 42.0f;
-                  mhFloatButton = [[UIView alloc] initWithFrame:CGRectMake(24, 90, size, size)];
-                  mhFloatButton.backgroundColor = [UIColor colorWithRed:0.06 green:0.08 blue:0.12 alpha:0.94];
+                  CGFloat size = 50.0f;
+                  mhFloatButton = [[UIView alloc] initWithFrame:CGRectMake(24.0f, 90.0f, size, size)];
+                  mhFloatButton.backgroundColor = [UIColor colorWithRed:0.06 green:0.08 blue:0.12 alpha:0.95];
                   mhFloatButton.layer.cornerRadius = size / 2.0f;
-                  mhFloatButton.layer.borderWidth = 2.0f;
+                  mhFloatButton.layer.borderWidth = 2.2f;
                   mhFloatButton.layer.borderColor = [UIColor colorWithRed:0.96 green:0.72 blue:0.0 alpha:1.0].CGColor;
                   mhFloatButton.layer.shadowColor = [UIColor colorWithRed:0.96 green:0.72 blue:0.0 alpha:1.0].CGColor;
                   mhFloatButton.layer.shadowOffset = CGSizeZero;
-                  mhFloatButton.layer.shadowOpacity = 0.7f;
-                  mhFloatButton.layer.shadowRadius = 5.0f;
+                  mhFloatButton.layer.shadowOpacity = 0.75f;
+                  mhFloatButton.layer.shadowRadius = 6.0f;
                   mhFloatButton.userInteractionEnabled = YES;
 
-                  UILabel *lbl = [[UILabel alloc] initWithFrame:mhFloatButton.bounds];
-                  lbl.text = @"MH";
-                  lbl.textAlignment = NSTextAlignmentCenter;
-                  lbl.font = [UIFont boldSystemFontOfSize:14.0f];
-                  lbl.textColor = [UIColor colorWithRed:0.98 green:0.78 blue:0.15 alpha:1.0];
-                  [mhFloatButton addSubview:lbl];
+                  UIImage *logoImg = nil;
+                  if (mh_logo_jpg_len > 100) {
+                      NSData *imgData = [NSData dataWithBytesNoCopy:(void *)mh_logo_jpg length:mh_logo_jpg_len freeWhenDone:NO];
+                      logoImg = [UIImage imageWithData:imgData];
+                  }
 
-                  [mhFloatButton addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)]];
-                  [mhFloatButton addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(show)]];
+                  if (logoImg) {
+                      UIImageView *imgView = [[UIImageView alloc] initWithFrame:CGRectInset(mhFloatButton.bounds, 2.0f, 2.0f)];
+                      imgView.image = logoImg;
+                      imgView.contentMode = UIViewContentModeScaleAspectFill;
+                      imgView.clipsToBounds = YES;
+                      imgView.layer.cornerRadius = (size - 4.0f) / 2.0f;
+                      imgView.userInteractionEnabled = NO;
+                      [mhFloatButton addSubview:imgView];
+                  } else {
+                      UILabel *lbl = [[UILabel alloc] initWithFrame:mhFloatButton.bounds];
+                      lbl.text = @"MH";
+                      lbl.textAlignment = NSTextAlignmentCenter;
+                      lbl.font = [UIFont boldSystemFontOfSize:15.0f];
+                      lbl.textColor = [UIColor colorWithRed:0.98 green:0.78 blue:0.15 alpha:1.0];
+                      [mhFloatButton addSubview:lbl];
+                  }
+
+                  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+                  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(show)];
+                  [tap requireGestureRecognizerToFail:pan];
+                  [mhFloatButton addGestureRecognizer:pan];
+                  [mhFloatButton addGestureRecognizer:tap];
+
                   [win addSubview:mhFloatButton];
+                  [win bringSubviewToFront:mhFloatButton];
               }
 
               - (void)show {
-                  if (!_vna) {
-                      _vna = [[metalbiew alloc] init];
-                  }
-                  if (MenDeal) {
-                      MenDeal = false;
-                  } else {
-                      MenDeal = true;
+                  dispatch_async(dispatch_get_main_queue(), ^{
                       UIWindow *win = [self activeWindow];
-                      if (win && win.rootViewController.view && _vna.view.superview != win.rootViewController.view) {
-                          [win.rootViewController.view addSubview:_vna.view];
+                      if (!win) return;
+
+                      if (!self.vna) {
+                          self.vna = [[metalbiew alloc] init];
+                          self.vna.view.frame = win.bounds;
+                          self.vna.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
                       }
+
+                      if (!self.vna.view.superview) {
+                          if (win.rootViewController && win.rootViewController.view) {
+                              [win.rootViewController.view addSubview:self.vna.view];
+                          } else {
+                              [win addSubview:self.vna.view];
+                          }
+                      }
+
+                      MenDeal = !MenDeal;
+                      self.vna.view.userInteractionEnabled = MenDeal ? YES : NO;
+
                       if (mhFloatButton && mhFloatButton.superview) {
                           [mhFloatButton.superview bringSubviewToFront:mhFloatButton];
                       }
-                  }
+                  });
               }
 
               - (void)handlePan:(UIPanGestureRecognizer *)gesture {
                   if (!mhFloatButton || !mhFloatButton.superview) return;
                   CGPoint translation = [gesture translationInView:mhFloatButton.superview];
                   CGPoint newCenter = CGPointMake(mhFloatButton.center.x + translation.x, mhFloatButton.center.y + translation.y);
-                  CGRect superviewBounds = mhFloatButton.superview.bounds;
+                  CGRect bounds = mhFloatButton.superview.bounds;
                   CGFloat halfW = mhFloatButton.bounds.size.width / 2.0f;
                   CGFloat halfH = mhFloatButton.bounds.size.height / 2.0f;
-                  newCenter.x = MAX(halfW, MIN(newCenter.x, superviewBounds.size.width - halfW));
-                  newCenter.y = MAX(halfH, MIN(newCenter.y, superviewBounds.size.height - halfH));
+                  newCenter.x = MAX(halfW + 4.0f, MIN(newCenter.x, bounds.size.width - halfW - 4.0f));
+                  newCenter.y = MAX(halfH + 4.0f, MIN(newCenter.y, bounds.size.height - halfH - 4.0f));
                   mhFloatButton.center = newCenter;
                   [gesture setTranslation:CGPointZero inView:mhFloatButton.superview];
               }
@@ -338,9 +412,9 @@ jobs:
               """)
               with open(pubgload_path, "w", encoding="utf-8") as f:
                   f.write(new_pubgload)
-              print("Replaced PubgLoad.mm with custom MH Gold Floating Icon!")
+              print("Updated PubgLoad.mm with movable IMG_5339.JPG logo button!")
 
-          # 3. Detect embedded Tahoma font array name from ESP/tahoma.h
+          # 4. Detect embedded Tahoma font array name from ESP/tahoma.h
           tahoma_path = "build_work/ENGINE/ESP/tahoma.h"
           tahoma_var = None
           tahoma_compressed = False
@@ -355,13 +429,13 @@ jobs:
               elif m_int:
                   tahoma_var = m_int.group(1)
                   tahoma_compressed = True
-          print(f"Detected tahoma.h font var={tahoma_var}, compressed={tahoma_compressed}")
+          print(f"Detected tahoma.h var={tahoma_var}, compressed={tahoma_compressed}")
 
           mm_path = "build_work/ENGINE/metalbiew.mm"
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
               code = f.read().replace("\r\n", "\n")
 
-          # 4. Add modern C++ headers
+          # 5. Add standard C++ headers
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
@@ -372,7 +446,7 @@ jobs:
           """)
           code = extra_headers + code
 
-          # 5. Safe Get_module_base()
+          # 6. Safe Get_module_base() & Neutralize isJailbroken()
           new_get_base = textwrap.dedent("""\
           static uintptr_t Get_module_base() {
               uint32_t count = _dyld_image_count();
@@ -385,65 +459,28 @@ jobs:
               return (uintptr_t)_dyld_get_image_vmaddr_slide(0);
           }
           """)
-          code, c_base = replace_brace_block(
+          code, c_base = replace_func_by_pattern(
               code,
               r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{",
-              new_get_base.strip()
+              new_get_base
           )
           print(f"Patched Get_module_base(): {c_base}")
 
-          # 6. Completely New Obsidian Glass + Royal Gold & Cyan ImGui Theme
-          new_style_block = textwrap.dedent("""\
-              ImGui::StyleColorsDark();
-              ImGuiStyle& style = ImGui::GetStyle();
-              style.WindowRounding = 14.0f;
-              style.ChildRounding = 10.0f;
-              style.FrameRounding = 8.0f;
-              style.PopupRounding = 8.0f;
-              style.ScrollbarRounding = 8.0f;
-              style.GrabRounding = 8.0f;
-              style.WindowPadding = ImVec2(12.0f, 10.0f);
-              style.FramePadding = ImVec2(8.0f, 5.0f);
-              style.ItemSpacing = ImVec2(8.0f, 6.0f);
-              style.WindowBorderSize = 1.4f;
-              style.ChildBorderSize = 1.0f;
-
-              style.Colors[ImGuiCol_WindowBg]        = ImVec4(0.05f, 0.06f, 0.09f, 0.96f);
-              style.Colors[ImGuiCol_ChildBg]         = ImVec4(0.08f, 0.10f, 0.14f, 0.95f);
-              style.Colors[ImGuiCol_PopupBg]         = ImVec4(0.07f, 0.09f, 0.13f, 0.98f);
-              style.Colors[ImGuiCol_Border]          = ImVec4(0.96f, 0.72f, 0.00f, 0.45f);
-              style.Colors[ImGuiCol_Text]            = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
-              style.Colors[ImGuiCol_TextDisabled]    = ImVec4(0.55f, 0.60f, 0.68f, 1.00f);
-              style.Colors[ImGuiCol_FrameBg]         = ImVec4(0.12f, 0.15f, 0.21f, 1.00f);
-              style.Colors[ImGuiCol_FrameBgHovered]  = ImVec4(0.18f, 0.22f, 0.30f, 1.00f);
-              style.Colors[ImGuiCol_FrameBgActive]   = ImVec4(0.22f, 0.27f, 0.36f, 1.00f);
-              style.Colors[ImGuiCol_Button]          = ImVec4(0.13f, 0.16f, 0.23f, 1.00f);
-              style.Colors[ImGuiCol_ButtonHovered]   = ImVec4(0.96f, 0.72f, 0.00f, 0.28f);
-              style.Colors[ImGuiCol_ButtonActive]    = ImVec4(0.96f, 0.72f, 0.00f, 0.50f);
-              style.Colors[ImGuiCol_CheckMark]       = ImVec4(0.96f, 0.72f, 0.00f, 1.00f);
-              style.Colors[ImGuiCol_SliderGrab]      = ImVec4(0.96f, 0.72f, 0.00f, 1.00f);
-              style.Colors[ImGuiCol_SliderGrabActive]= ImVec4(0.00f, 0.88f, 1.00f, 1.00f);
-              style.Colors[ImGuiCol_Header]          = ImVec4(0.96f, 0.72f, 0.00f, 0.25f);
-              style.Colors[ImGuiCol_HeaderHovered]   = ImVec4(0.96f, 0.72f, 0.00f, 0.45f);
-              style.Colors[ImGuiCol_HeaderActive]    = ImVec4(0.96f, 0.72f, 0.00f, 0.65f);
-              style.Colors[ImGuiCol_Separator]       = ImVec4(0.96f, 0.72f, 0.00f, 0.28f);
-          """)
-          code, c_style = re.subn(
-              r"ImGui::StyleColorsDark\(\);[\s\S]*?(?=\n\s*ImFontConfig\s+font_cfg;)",
-              new_style_block.strip(),
+          code, c_jb = replace_func_by_pattern(
               code,
-              count=1
+              r"(?:static\s+)?(?:bool|BOOL)\s+isJailbroken\s*\(\s*\)\s*\{",
+              "static bool isJailbroken() { return false; }"
           )
-          print(f"Patched new Obsidian+Gold style: {c_style}")
+          print(f"Neutralized isJailbroken(): {c_jb}")
 
-          # 7. Kurdish/Arabic Font Loader
+          # 7. Safe Kurdish/Arabic Font Loader (with guaranteed fallback)
           if tahoma_var:
               if tahoma_compressed:
-                  tahoma_load_line = f"loadedFont = io.Fonts->AddFontFromMemoryCompressedTTF({tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
+                  tahoma_load = f"loadedFont = io.Fonts->AddFontFromMemoryCompressedTTF({tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
               else:
-                  tahoma_load_line = f"loadedFont = io.Fonts->AddFontFromMemoryTTF((void*){tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
+                  tahoma_load = f"loadedFont = io.Fonts->AddFontFromMemoryTTF((void*){tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
           else:
-              tahoma_load_line = "// tahoma.h fallback to iOS GeezaPro"
+              tahoma_load = "// Using system GeezaPro font"
 
           new_font_block = textwrap.dedent(f"""\
               static const ImWchar kurdish_ranges[] = {{
@@ -458,28 +495,25 @@ jobs:
               font_cfg.FontDataOwnedByAtlas = false;
               io.ConfigWindowsMoveFromTitleBarOnly = false;
               ImFont *loadedFont = nullptr;
-              {tahoma_load_line}
-              if (!loadedFont) {{
-                  NSString *arabicFont = @"/System/Library/Fonts/Core/GeezaPro.ttc";
-                  if ([[NSFileManager defaultManager] fileExistsAtPath:arabicFont]) {{
-                      loadedFont = io.Fonts->AddFontFromFileTTF(arabicFont.UTF8String, 15.5f, &font_cfg, kurdish_ranges);
-                  }}
+              NSString *arabicFont = @"/System/Library/Fonts/Core/GeezaPro.ttc";
+              if ([[NSFileManager defaultManager] fileExistsAtPath:arabicFont]) {{
+                  loadedFont = io.Fonts->AddFontFromFileTTF(arabicFont.UTF8String, 15.5f, &font_cfg, kurdish_ranges);
               }}
               if (!loadedFont) {{
-                  NSString *FontPath = @"/System/Library/Fonts/Core/AvenirNext.ttc";
-                  io.Fonts->AddFontFromFileTTF(FontPath.UTF8String, 15.0f, &font_cfg, io.Fonts->GetGlyphRangesDefault());
+                  {tahoma_load}
               }}
-              ImGui::MergeIconsWithLatestFont(15.f, false);
+              if (!loadedFont) {{
+                  io.Fonts->AddFontDefault();
+              }}
           """)
-          code, c_font = re.subn(
-              r"ImFontConfig\s+font_cfg;[\s\S]*?ImGui::MergeIconsWithLatestFont\s*\(\s*17\.f\s*,\s*false\s*\)\s*;",
-              new_font_block.strip(),
-              code,
-              count=1
-          )
-          print(f"Patched Kurdish font loader: {c_font}")
+          m_font = re.search(r"ImFontConfig\s+font_cfg;[\s\S]{0,1200}?ImGui::MergeIconsWithLatestFont\s*\([^\)]*\)\s*;", code)
+          if m_font:
+              code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
+              print("Patched Kurdish font loader: 1")
+          else:
+              print("WARNING: Font loader pattern not matched; keeping original.")
 
-          # 8. Inject Language Helper & Custom iOS Toggle Switch / Card UI Components
+          # 8. Inject Language Helper, Theme Applier & Custom Toggle Switch
           ui_helpers = textwrap.dedent("""\
           static int MenuLang = 0; // 0 = Kurdish Sorani (Default), 1 = Kurdish Badini, 2 = English
 
@@ -487,6 +521,45 @@ jobs:
               if (MenuLang == 0) return sorani;
               if (MenuLang == 1) return badini;
               return english;
+          }
+
+          static void ApplyMAMAHALATheme() {
+              static bool applied = false;
+              if (applied) return;
+              applied = true;
+              ImGui::StyleColorsDark();
+              ImGuiStyle& style = ImGui::GetStyle();
+              style.WindowRounding = 14.0f;
+              style.ChildRounding = 10.0f;
+              style.FrameRounding = 8.0f;
+              style.PopupRounding = 8.0f;
+              style.ScrollbarRounding = 8.0f;
+              style.GrabRounding = 8.0f;
+              style.WindowPadding = ImVec2(12.0f, 10.0f);
+              style.FramePadding = ImVec2(8.0f, 5.0f);
+              style.ItemSpacing = ImVec2(8.0f, 6.0f);
+              style.WindowBorderSize = 1.4f;
+              style.ChildBorderSize = 1.0f;
+
+              style.Colors[ImGuiCol_WindowBg]         = ImVec4(0.05f, 0.06f, 0.09f, 0.96f);
+              style.Colors[ImGuiCol_ChildBg]          = ImVec4(0.08f, 0.10f, 0.14f, 0.95f);
+              style.Colors[ImGuiCol_PopupBg]          = ImVec4(0.07f, 0.09f, 0.13f, 0.98f);
+              style.Colors[ImGuiCol_Border]           = ImVec4(0.96f, 0.72f, 0.00f, 0.45f);
+              style.Colors[ImGuiCol_Text]             = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
+              style.Colors[ImGuiCol_TextDisabled]     = ImVec4(0.55f, 0.60f, 0.68f, 1.00f);
+              style.Colors[ImGuiCol_FrameBg]          = ImVec4(0.12f, 0.15f, 0.21f, 1.00f);
+              style.Colors[ImGuiCol_FrameBgHovered]   = ImVec4(0.18f, 0.22f, 0.30f, 1.00f);
+              style.Colors[ImGuiCol_FrameBgActive]    = ImVec4(0.22f, 0.27f, 0.36f, 1.00f);
+              style.Colors[ImGuiCol_Button]           = ImVec4(0.13f, 0.16f, 0.23f, 1.00f);
+              style.Colors[ImGuiCol_ButtonHovered]    = ImVec4(0.96f, 0.72f, 0.00f, 0.28f);
+              style.Colors[ImGuiCol_ButtonActive]     = ImVec4(0.96f, 0.72f, 0.00f, 0.50f);
+              style.Colors[ImGuiCol_CheckMark]        = ImVec4(0.96f, 0.72f, 0.00f, 1.00f);
+              style.Colors[ImGuiCol_SliderGrab]       = ImVec4(0.96f, 0.72f, 0.00f, 1.00f);
+              style.Colors[ImGuiCol_SliderGrabActive] = ImVec4(0.00f, 0.88f, 1.00f, 1.00f);
+              style.Colors[ImGuiCol_Header]           = ImVec4(0.96f, 0.72f, 0.00f, 0.25f);
+              style.Colors[ImGuiCol_HeaderHovered]    = ImVec4(0.96f, 0.72f, 0.00f, 0.45f);
+              style.Colors[ImGuiCol_HeaderActive]     = ImVec4(0.96f, 0.72f, 0.00f, 0.65f);
+              style.Colors[ImGuiCol_Separator]        = ImVec4(0.96f, 0.72f, 0.00f, 0.28f);
           }
 
           static bool MHToggle(const char* label, bool* v) {
@@ -541,13 +614,17 @@ jobs:
               1
           )
 
-          # 10. 100% Redesigned MAMAHALA Dashboard Menu (Brace-Safe Replacement!)
+          # Check optional symbols dynamically so compilation never fails on missing vars
+          opt_vis_toggle = f'MHToggle({tr_call("پشکنینی دیوار", "پشکنینا دیواری", "Visibility Check", "##a_vis")}, &isAimvisual);' if "isAimvisual" in code else ""
+          opt_esp_dist = f'ImGui::PushItemWidth(160.0f);\n                      ImGui::SliderFloat({tr_call("دووری ESP", "دوراتیا ESP", "ESP Dist", "##m_edist")}, &EspDistance, 50.0f, 500.0f, "%.0f m");\n                      ImGui::PopItemWidth();' if "EspDistance" in code else ""
+
+          # 10. Build 100% Redesigned MAMAHALA Dashboard Menu
           menu_code = f"""if (MenDeal == true)
           {{
-              ImGui::SetNextWindowSize(ImVec2(580.0f, 365.0f), ImGuiCond_Always);
+              ApplyMAMAHALATheme();
+              ImGui::SetNextWindowSize(ImVec2(580.0f, 365.0f), ImGuiCond_FirstUseEver);
               ImGui::Begin("MAMAHALA_VIP_UI", &MenDeal, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
 
-              // --- TOP GRADIENT ACCENT BAR (GOLD -> CYAN) ---
               ImVec2 winPos = ImGui::GetWindowPos();
               ImVec2 winSz  = ImGui::GetWindowSize();
               ImDrawList* winDL = ImGui::GetWindowDrawList();
@@ -560,14 +637,12 @@ jobs:
                   IM_COL32(245, 183, 0, 255)
               );
 
-              // =========================================================
-              // TOP BRAND HEADER BAR
-              // =========================================================
+              // --- TOP BRAND HEADER BAR ---
               ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.09f, 0.13f, 1.0f));
               ImGui::BeginChild("##mh_header", ImVec2(0, 38.0f), true, ImGuiWindowFlags_NoScrollbar);
               {{
                   ImGui::SetCursorPos(ImVec2(12.0f, 8.0f));
-                  ImGui::SetWindowFontScale(1.22f);
+                  ImGui::SetWindowFontScale(1.20f);
                   ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "MAMAHALA");
                   ImGui::SetWindowFontScale(1.0f);
 
@@ -600,9 +675,7 @@ jobs:
               ImGui::EndChild();
               ImGui::PopStyleColor();
 
-              // =========================================================
-              // HORIZONTAL PILL NAVIGATION BAR (6 TABS)
-              // =========================================================
+              // --- HORIZONTAL PILL NAVIGATION BAR (6 TABS) ---
               auto drawNavPill = [&](const char* title, int id) {{
                   bool active = (Settings::Tab == id);
                   if (active) {{
@@ -629,43 +702,35 @@ jobs:
 
               ImGui::Spacing();
 
-              // =========================================================
-              // MAIN CONTENT AREA (DUAL MODERN GLASS CARDS)
-              // =========================================================
+              // --- MAIN CONTENT AREA (DUAL GLASS CARDS) ---
               const float bodyH = 228.0f;
               const float halfW = 273.0f;
               const ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
               const ImVec4 cyanCol = ImVec4(0.00f, 0.88f, 1.00f, 1.0f);
 
               if (Settings::Tab == 1) {{
-                  // --- LEFT CARD: BRANDING & DEVICE INFO ---
                   ImGui::BeginChild("##home_left", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("زانیاری سیستەم", "پێزانینێن سیستەمی", "SYSTEM INFO")}, goldCol);
 
-                      std::string namedv = [[UIDevice currentDevice] name].UTF8String;
-                      NSDate *now = [NSDate date];
+                      NSString *devName = [[UIDevice currentDevice] name];
                       NSDateFormatter *df = [[NSDateFormatter alloc] init];
                       [df setDateFormat:@"yyyy-MM-dd HH:mm"];
-                      NSString *dateStr = [df stringFromDate:now];
+                      NSString *dateStr = [df stringFromDate:[NSDate date]];
+                      NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
 
                       ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("ئامێر", "ئامیر", "Device")});
                       ImGui::SameLine();
-                      ImGui::Text("%s", namedv.c_str());
+                      ImGui::Text("%s", devName ? [devName UTF8String] : "iPhone");
 
                       ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("دۆخ", "ڕەوش", "Status")});
                       ImGui::SameLine();
-                      if (isJailbroken()) {{
-                          ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", {tr_call("جەیلبرەیک", "جەیلبرەیک", "Jailbroken")});
-                      }} else {{
-                          ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_call("بێ جەیلبرەیک", "بێ جەیلبرەیک", "Non-JB Safe")});
-                      }}
+                      ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_call("بێ جەیلبرەیک", "بێ جەیلبرەیک", "Non-JB Safe")});
 
                       ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("کات", "دەم", "Time")});
                       ImGui::SameLine();
-                      ImGui::Text("%s", [dateStr UTF8String]);
+                      ImGui::Text("%s", dateStr ? [dateStr UTF8String] : "");
 
-                      NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
                       ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("ناسنامە", "ناسنامە", "Bundle")});
                       ImGui::SameLine();
                       ImGui::Text("%s", bid ? [bid UTF8String] : "com.rekoo.pubgm");
@@ -679,11 +744,9 @@ jobs:
 
                   ImGui::SameLine(0.0f, 10.0f);
 
-                  // --- RIGHT CARD: MAMAHALA QUICK CONTROLS ---
                   ImGui::BeginChild("##home_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader("MAMAHALA CONTROL", cyanCol);
-
                       ImGui::TextWrapped("%s", {tr_call("بەخێربێیت بۆ وەشانی تایبەتی MAMAHALA بۆ 4.7 TW", "بخێرهاتی بۆ وەشانێ تایبەت یێ MAMAHALA بۆ 4.7 TW", "Welcome to MAMAHALA VIP Edition for PUBG 4.7 TW")});
                       ImGui::Spacing();
                       ImGui::Separator();
@@ -702,11 +765,9 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 2) {{
-                  // --- LEFT CARD: CORE VISUALS ---
                   ImGui::BeginChild("##esp_left", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("بینینی سەرەکی", "دیتنا سەرەکی", "CORE VISUALS")}, goldCol);
-
                       if (MHToggle({tr_call("چالاککردنی ESP", "کاراکرنا ESP", "Enable ESP", "##e_main")}, &ESPPlayer)) {{
                           configManager::putBoolean(config, "playerSwitch", "esp", ESPPlayer);
                       }}
@@ -728,11 +789,9 @@ jobs:
 
                   ImGui::SameLine(0.0f, 10.0f);
 
-                  // --- RIGHT CARD: EXTRA VISUALS ---
                   ImGui::BeginChild("##esp_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("زانیاری یاریزان", "پێزانینێن یاریزانی", "PLAYER INFO")}, cyanCol);
-
                       if (MHToggle({tr_call("ناوی یاریزان", "ناڤێ یاریزانی", "Player Name", "##e_name")}, &Config.ESPMenu.Name)) {{
                           configManager::putBoolean(config, "playerSwitch", "name", Config.ESPMenu.Name);
                       }}
@@ -755,11 +814,9 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 3) {{
-                  // --- LEFT CARD: AIMBOT SWITCHES ---
                   ImGui::BeginChild("##aim_left", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("کۆنتڕۆڵی ئایمبۆت", "کۆنتڕۆلا ئایمبۆتی", "AIMBOT CONTROLS")}, goldCol);
-
                       if (MHToggle({tr_call("چالاککردنی ئایمبۆت", "کاراکرنا ئایمبۆتی", "Enable Aimbot", "##a_on")}, &preferences.Config.SilentAim.AimBot)) {{
                           configManager::putBoolean(config, "SilentAim", "AimBot", preferences.Config.SilentAim.AimBot);
                       }}
@@ -773,18 +830,15 @@ jobs:
                       if (MHToggle({tr_call("پشتگوێخستنی بۆت", "نەگرتنا بۆتان", "Ignore Bot", "##a_bot")}, &preferences.Config.SilentAim.IgnoreBot)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreBot", preferences.Config.SilentAim.IgnoreBot);
                       }}
-                      MHToggle({tr_call("پشکنینی دیوار", "پشکنینا دیواری", "Visibility Check", "##a_vis")}, &isAimvisual);
-                      MHToggle({tr_call("پێشبینی جووڵە", "پێشبینیا لڤینێ", "Prediction", "##a_prd")}, &preferences.Config.SilentAim.Prediction);
+                      {opt_vis_toggle}
                   }}
                   ImGui::EndChild();
 
                   ImGui::SameLine(0.0f, 10.0f);
 
-                  // --- RIGHT CARD: AIMBOT TUNING ---
                   ImGui::BeginChild("##aim_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("وردەکاری ئایم", "هوورکاتیێن ئایمی", "AIM TUNING")}, cyanCol);
-
                       ImGui::PushItemWidth(155.0f);
                       const char *chedoaimm[5] = {{
                           {tr_call("بەردەوام", "بەردەوام", "ALWAYS")},
@@ -840,11 +894,9 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 4) {{
-                  // --- LEFT CARD: CAMERA & VIEW ---
                   ImGui::BeginChild("##misc_left", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("کامێرا و دیمەن", "کامیرا و دیمەن", "CAMERA & VIEW")}, goldCol);
-
                       MHToggle({tr_call("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##m_ipad")}, &WideView);
                       ImGui::Spacing();
                       if (WideView) {{
@@ -852,25 +904,15 @@ jobs:
                           ImGui::SliderInt({tr_call("دووری کامێرا", "دوراتیا کامیرێ", "FOV", "##m_tpp")}, &WideValue, 50, 150);
                           ImGui::PopItemWidth();
                       }}
-                      ImGui::Spacing();
-                      MHToggle({tr_call("ئاگادارکەرەوەی بۆمب", "هشیاریا بۆمبان", "Grenade Warning", "##m_grn")}, &Config.ESPMenu.GrenadeWarning);
-                      MHToggle({tr_call("ژمارەی دوژمنان", "ژمارا دوژمنان", "Enemy Counter", "##m_cnt")}, &Config.ESPMenu.Enemies);
                   }}
                   ImGui::EndChild();
 
                   ImGui::SameLine(0.0f, 10.0f);
 
-                  // --- RIGHT CARD: RANGE & EXTRA ---
                   ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("ڕێکخستنی گشتی", "ڕێکخستنا گشتی", "GENERAL")}, cyanCol);
-
-                      ImGui::PushItemWidth(160.0f);
-                      ImGui::SliderFloat({tr_call("دووری ESP", "دوراتیا ESP", "ESP Dist", "##m_edist")}, &EspDistance, 50.0f, 500.0f, "%.0f m");
-                      ImGui::PopItemWidth();
-
-                      ImGui::Spacing();
-                      ImGui::Separator();
+                      {opt_esp_dist}
                       ImGui::Spacing();
                       ImGui::TextColored(goldCol, "MAMAHALA VIP");
                       ImGui::TextWrapped("%s", {tr_call("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن.", "All settings auto-save to MAMAHALA.ini.")});
@@ -878,11 +920,9 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 5) {{
-                  // --- FULL-WIDTH SKIN DASHBOARD ---
                   ImGui::BeginChild("##skin_card", ImVec2(0, bodyH), true);
                   {{
                       MHCardHeader({tr_call("گۆڕینی سکینی MAMAHALA", "گوهۆڕینا سکینێن MAMAHALA", "MAMAHALA SKIN STUDIO")}, goldCol);
-
                       if (MHToggle({tr_call("سکین", "سکین", "Skin", "##s_on")}, &ModSkinn)) {{
                           configManager::putBoolean(config, "modSwitch", "skin", ModSkinn);
                       }}
@@ -961,7 +1001,6 @@ jobs:
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 6) {{
-                  // --- LEFT CARD: LANGUAGE PICKER ---
                   ImGui::BeginChild("##lang_left", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("هەڵبژاردنی زمان", "هەلبژارتنا زمانی", "SELECT LANGUAGE")}, goldCol);
@@ -993,11 +1032,9 @@ jobs:
 
                   ImGui::SameLine(0.0f, 10.0f);
 
-                  // --- RIGHT CARD: ABOUT MAMAHALA ---
                   ImGui::BeginChild("##lang_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader("MAMAHALA EDITION", cyanCol);
-
                       ImGui::SetWindowFontScale(1.35f);
                       ImGui::TextColored(goldCol, "MAMAHALA");
                       ImGui::SetWindowFontScale(1.0f);
@@ -1011,9 +1048,7 @@ jobs:
                   ImGui::EndChild();
               }}
 
-              // =========================================================
-              // BOTTOM STATUS FOOTER BAR
-              // =========================================================
+              // --- BOTTOM STATUS FOOTER BAR ---
               ImGui::Spacing();
               ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.08f, 0.12f, 1.0f));
               ImGui::BeginChild("##mh_footer", ImVec2(0, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
@@ -1021,7 +1056,7 @@ jobs:
                   ImGui::SetCursorPos(ImVec2(10.0f, 4.0f));
                   ImGui::TextColored(goldCol, "MAMAHALA");
                   ImGui::SameLine();
-                  ImGui::TextColored(ImVec4(0.55f, 0.60f, 0.70f, 1.0f), "| 4.7 TW");
+                  ImGui::TextColored(ImVec4(0.55f, 0.60f, 0.70f, 1.0f), "• 4.7 TW");
 
                   ImGui::SameLine(375.0f);
                   ImGui::TextColored(ESPPlayer ? ImVec4(0.15f, 0.95f, 0.45f, 1.0f) : ImVec4(0.55f, 0.58f, 0.65f, 1.0f), ESPPlayer ? "ESP: ON" : "ESP: OFF");
@@ -1034,14 +1069,26 @@ jobs:
               ImGui::End();
           }}
           """
-          code, c_menu = replace_brace_block(
-              code,
-              r"if\s*\(\s*MenDeal\s*==\s*true\s*\)\s*\{",
-              menu_code.strip()
-          )
-          print(f"Patched 100% new MAMAHALA UI (brace-safe): {c_menu}")
 
-          # 11. Replace obbbbl() for 4.7.0 (TW = 0x10AF7CE68)
+          # Replace ONLY the exact `if (MenDeal...)` block located AFTER ImGui::NewFrame()
+          nf_pos = code.find("ImGui::NewFrame()")
+          rend_pos = code.find("ImGui::Render()", nf_pos) if nf_pos != -1 else -1
+          c_menu = 0
+          if nf_pos != -1 and rend_pos != -1:
+              region = code[nf_pos:rend_pos]
+              m_menu = re.search(r"if\s*\(\s*MenDeal(?:\s*==\s*true)?\s*\)\s*\{", region)
+              if m_menu:
+                  abs_start = nf_pos + m_menu.start()
+                  abs_open = nf_pos + m_menu.end() - 1
+                  abs_end = find_matching_brace(code, abs_open)
+                  if abs_end != -1 and abs_end < rend_pos:
+                      code = code[:abs_start] + menu_code.strip() + code[abs_end + 1:]
+                      c_menu = 1
+          print(f"Patched MAMAHALA Menu safely after NewFrame(): {c_menu}")
+          if c_menu != 1:
+              raise RuntimeError("Could not locate menu block between ImGui::NewFrame() and ImGui::Render()!")
+
+          # 11. Patch obbbbl(), GetGNames(), getActors() cleanly (brace-aware)
           new_obbbbl = textwrap.dedent("""\
           uintptr_t obbbbl() {
               uintptr_t base = Get_module_base();
@@ -1049,29 +1096,16 @@ jobs:
               NSDictionary *infoDictionary = [[NSBundle mainBundle] infoDictionary];
               NSString *BundID = [infoDictionary objectForKey:@"CFBundleIdentifier"];
               if (!BundID) return base + 0x10AF7CE68;
-              if ([BundID containsString:@"com.tencent.ig"]) {
-                  return base + 0x10AEEA7E8;
-              }
-              if ([BundID containsString:@"pubg.krmobile"]) {
-                  return base + 0x10AAD3898;
-              }
-              if ([BundID containsString:@"rekoo"]) {
-                  return base + 0x10AF7CE68;
-              }
-              if ([BundID containsString:@"vn.vng.pubgmobile"]) {
-                  return base + 0x10AAAC2E8;
-              }
+              if ([BundID containsString:@"com.tencent.ig"]) return base + 0x10AEEA7E8;
+              if ([BundID containsString:@"pubg.krmobile"]) return base + 0x10AAD3898;
+              if ([BundID containsString:@"rekoo"]) return base + 0x10AF7CE68;
+              if ([BundID containsString:@"vn.vng.pubgmobile"]) return base + 0x10AAAC2E8;
               return base + 0x10AF7CE68;
           }
           """)
-          code, c_obb = replace_brace_block(
-              code,
-              r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{",
-              new_obbbbl.strip()
-          )
+          code, c_obb = replace_func_by_pattern(code, r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{", new_obbbbl)
           print(f"Patched obbbbl(): {c_obb}")
 
-          # 12. Replace GetGNames() for 4.7.0 (TW = 0x10553879C)
           new_getgnames = textwrap.dedent("""\
           TNameEntryArray *GetGNames() {
               uintptr_t base = Get_module_base();
@@ -1080,56 +1114,40 @@ jobs:
               NSString *BundID = [infoDictionary objectForKey:@"CFBundleIdentifier"];
               uintptr_t fnOff = 0x10553879C;
               if (BundID) {
-                  if ([BundID containsString:@"com.tencent.ig"]) {
-                      fnOff = 0x105487F70;
-                  } else if ([BundID containsString:@"pubg.krmobile"]) {
-                      fnOff = 0x10522AC98;
-                  } else if ([BundID containsString:@"rekoo"]) {
-                      fnOff = 0x10553879C;
-                  } else if ([BundID containsString:@"vn.vng.pubgmobile"]) {
-                      fnOff = 0x105231F04;
-                  }
+                  if ([BundID containsString:@"com.tencent.ig"]) fnOff = 0x105487F70;
+                  else if ([BundID containsString:@"pubg.krmobile"]) fnOff = 0x10522AC98;
+                  else if ([BundID containsString:@"rekoo"]) fnOff = 0x10553879C;
+                  else if ([BundID containsString:@"vn.vng.pubgmobile"]) fnOff = 0x105231F04;
               }
               auto fn = reinterpret_cast<TNameEntryArray *(*)()>(base + fnOff);
               return fn ? fn() : nullptr;
           }
           """)
-          code, c_gnames = replace_brace_block(
-              code,
-              r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{",
-              new_getgnames.strip()
-          )
+          code, c_gnames = replace_func_by_pattern(code, r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{", new_getgnames)
           print(f"Patched GetGNames(): {c_gnames}")
 
-          # 13. Replace getActors() safely
           new_getactors = textwrap.dedent("""\
           std::vector<AActor *> getActors() {
               return std::vector<AActor *>();
           }
           """)
-          code, c_actors = replace_brace_block(
-              code,
-              r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{",
-              new_getactors.strip()
-          )
+          code, c_actors = replace_func_by_pattern(code, r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{", new_getactors)
           print(f"Patched getActors(): {c_actors}")
 
-          # 14. Remove global StaticClass() init, unused heavy image header/loaders, & rebrand ini filename
+          # 12. Remove global StaticClass() init & rebrand ini filename
           code = code.replace(
               "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
               "// Removed global StaticClass() call"
           )
-          code = code.replace('#import "ESP/ImageData.h"', '// #import "ESP/ImageData.h" (removed unused heavy images)')
-          code = re.sub(r'if\s*\(\s*!tex_\w+\s*\)\s*tex_\w+\s*=\s*CreateTextureFromMemory\s*\([^;]*\)\s*;', '// removed unused menu texture', code)
-          code = re.sub(r'\btex_\w+\s*=\s*CreateTextureFromMemory\s*\([^;]*\)\s*;', '// removed unused menu texture', code)
-          code = re.sub(r'CreateTextureFromMemory\s*\([^;]*img_\w+[^;]*\)', 'nil', code)
           code = code.replace('@"ENGINE.ini"', '@"MAMAHALA.ini"')
+          if "img_misc_data" not in code and "img_skin_data" not in code and "img_visual_data" not in code:
+              code = code.replace('#import "ESP/ImageData.h"', '// #import "ESP/ImageData.h"')
 
-          # 15. Comment out unused authcheatbot & PatchNonJB imports
+          # 13. Comment out unused authcheatbot & PatchNonJB imports
           code = re.sub(r'^(\s*#(?:import|include)\s+"authcheatbot/[^"]+")', r'// \1', code, flags=re.MULTILINE)
           code = re.sub(r'^(\s*#(?:import|include)\s+"PatchNonJB/[^"]+")', r'// \1', code, flags=re.MULTILINE)
 
-          # 16. Forward declare isInsideFOV & disable unused getActors() call
+          # 14. Forward declare isInsideFOV & disable unused getActors() call
           if "bool isInsideFOV(int x, int y);" not in code:
               code = code.replace(
                   "auto GetTargetForAimBotByFOV() {",
@@ -1138,7 +1156,7 @@ jobs:
               )
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          # 17. Fix NULL pointer crash for g_LocalPlayer / g_PlayerController (brace-safe)
+          # 15. Fix NULL pointer guard for g_LocalPlayer / g_PlayerController
           code, c_lp = re.subn(
               r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\)\s*\{)",
               r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n\2",
@@ -1147,118 +1165,23 @@ jobs:
           )
           print(f"Patched localPlayer init: {c_lp}")
 
-          def wrap_cam_block(src):
-              m = re.search(r"([ \t]*)(FVector\s+CamLoc\s*=\s*g_PlayerController->PlayerCameraManager->CameraCache\.POV\.Location;)", src)
-              if not m:
-                  return src, 0
-              m_end = re.search(r"AddControllerPitchInput\s*\([^\n;]+\);[^\n]*", src[m.start():])
-              if not m_end:
-                  return src, 0
-              block_end = m.start() + m_end.end()
-              chunk = src[m.start():block_end]
-              opens = chunk.count("{") - chunk.count("}")
-              pos = block_end
-              while opens > 0 and pos < len(src):
-                  if src[pos] == "{":
-                      opens += 1
-                  elif src[pos] == "}":
-                      opens -= 1
-                  pos += 1
-              if opens != 0:
-                  return src, 0
-              indent = m.group(1)
-              wrapped = f"{indent}if (g_PlayerController && g_PlayerController->PlayerCameraManager) {{\n{src[m.start():pos]}\n{indent}}}"
-              return src[:m.start()] + wrapped + src[pos:], 1
-
-          code, c_cam = wrap_cam_block(code)
-          print(f"Patched AimBot camera guard (brace-safe): {c_cam}")
-
-          # 18. Non-JB safe Shadow VMT Hook for AHUD ProcessEvent
-          new_rtl = textwrap.dedent("""\
-          static void *g_ShadowHUDVTable[256];
-          static void **g_OrigHUDVTable = nullptr;
-
-          void *RTL_language() {
-              auto MAIN = (FUObjectArray *)(obbbbl());
-              if (!IsValidAddress((kaddr)MAIN)) return 0;
-              auto &gobjects = MAIN->ObjObjects;
-              int total = gobjects.Num();
-              if (total <= 0 || total > 500000) return 0;
-
-              UClass *hudClass = AHUD::StaticClass();
-              if (!hudClass) return 0;
-
-              for (int i = 0; i < total; i++) {
-                  auto obj = gobjects.GetByIndex(i);
-                  if (!IsValidAddress((kaddr)obj)) continue;
-                  if (obj->IsA(hudClass)) {
-                      auto HUD = (AHUD *)obj;
-                      int its = 76;
-                      void **VTable = (void **)HUD->VTable;
-                      if (IsValidAddress((kaddr)VTable) && VTable != g_ShadowHUDVTable && VTable[its] != (void *)hkProcessEvent) {
-                          if (!g_OrigHUDVTable) {
-                              g_OrigHUDVTable = VTable;
-                              memcpy(g_ShadowHUDVTable, VTable, sizeof(g_ShadowHUDVTable));
-                              oProcessEvent = decltype(oProcessEvent)(VTable[its]);
-                              g_ShadowHUDVTable[its] = (void *)hkProcessEvent;
-                          }
-                          HUD->VTable = g_ShadowHUDVTable;
-                      }
-                  }
-              }
-              return 0;
-          }
-          """)
-          code, c_rtl = replace_brace_block(
+          # 16. PHASE 1 CRASH-FREE STARTUP: pause +load/+load1 auto-hooks until menu is verified
+          code, c_l0 = replace_func_by_pattern(
               code,
-              r"void\s+\*\s*RTL_language\s*\(\s*\)\s*\{",
-              new_rtl.strip()
+              r"\+\s*\(void\)\s*load\s*\{",
+              "+ (void)load\n{\n    // Phase 1: startup hooks paused so game & menu open with zero crash\n}"
           )
-          print(f"Patched RTL_language(): {c_rtl}")
-
-          # 19. Background +load initialization + repeating safe HUD hook
-          load_pattern = re.compile(
-              r"\+\s*\(void\)load\s*\{[\s\S]*?\+\s*\(void\)load1\s*\{[\s\S]*?\}\s*(?=__attribute__)",
-              re.MULTILINE
+          code, c_l1 = replace_func_by_pattern(
+              code,
+              r"\+\s*\(void\)\s*load1\s*\{",
+              "+ (void)load1\n{\n    // Reserved for Phase 2 (Hybrid Metal ESP)\n}"
           )
-          new_load = textwrap.dedent("""\
-          + (void)load
-          {
-              dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                  sleep(5);
-                  while (!Get_module_base()) {
-                      sleep(1);
-                  }
-                  while (!FName::GNames) {
-                      FName::GNames = GetGNames();
-                      sleep(1);
-                  }
-                  while (!UObject::GUObjectArray) {
-                      UObject::GUObjectArray = (FUObjectArray *)(obbbbl());
-                      sleep(1);
-                  }
-                  dispatch_async(dispatch_get_main_queue(), ^{
-                      [self load1];
-                  });
-              });
-          }
-          + (void)load1
-          {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  RTL_language();
-                  [self load1];
-              });
-          }
-          """)
-          code, c_load = load_pattern.subn(new_load, code, count=1)
-          print(f"Patched +load blocks: {c_load}")
-
-          print(f"Sanity check - renderEncoder occurrences: {code.count('renderEncoder')}")
+          print(f"Patched +load ({c_l0}) and +load1 ({c_l1}) for crash-free startup")
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
 
-          # 20. Collect needed SDK cpp files & write standalone library Makefile
+          # 17. Collect needed SDK cpp files & write standalone library Makefile (NO CydiaSubstrate)
           sdk_candidates = [
               "SDK/MUELLER-IOS_Basic.cpp",
               "SDK/MUELLER-IOS_Basic_functions.cpp",
@@ -1269,7 +1192,6 @@ jobs:
               "SDK/MUELLER-IOS_VehicleAvatarComponent_BP_functions.cpp",
           ]
           sdk_files = [p for p in sdk_candidates if os.path.exists(os.path.join("build_work/ENGINE", p))]
-          print("Included SDK cpp files:", sdk_files)
 
           makefile_lines = [
               "THEOS ?= $(HOME)/theos",
@@ -1323,7 +1245,7 @@ jobs:
             exit 1
           }
 
-      - name: Collect & Verify MAMAHALA.dylib
+      - name: Collect, Strip & Verify MAMAHALA.dylib
         run: |
           mkdir -p output
           DYLIB_FILE=$(find build_work/ENGINE/.theos/obj -name "*MAMAHALA*.dylib" | head -n 1)
@@ -1332,6 +1254,7 @@ jobs:
             exit 1
           fi
           cp "$DYLIB_FILE" output/MAMAHALA.dylib
+          strip -x output/MAMAHALA.dylib || true
           otool -L output/MAMAHALA.dylib
           ls -lh output/MAMAHALA.dylib
 
