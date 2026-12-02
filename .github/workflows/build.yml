@@ -382,7 +382,7 @@ jobs:
           mm_path = "build_work/ENGINE/metalbiew.mm"
           code = open(mm_path, "r", errors="ignore").read().replace("\r\n", "\n")
 
-          # 4. C++ & Obj-C Headers, Spectate/Report Auto-Hide ESP, No-Crash Red Alert & VIP Memory Features
+          # 4. Top-level Headers & State (No SDK types needed at top of file)
           extra_headers = textwrap.dedent("""\
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -433,7 +433,7 @@ jobs:
           static bool g_RiskGuardEnabled = true;
           static bool g_RiskAlertActive = false;
           static uint64_t g_RiskTriggerMs = 0;
-          static int g_RiskReasonCode = 0; // 1 = High Aim Snap, 2 = Rapid Fire Streak, 3 = Spectate/Report Alert, 4 = Close Enemy Proximity, 5 = New Scan/Anti-Cheat Probe
+          static int g_RiskReasonCode = 0;
           static int g_RiskScore = 0;
           static uint64_t g_RiskCooldownUntilMs = 0;
           static char g_RedLiveAlertText[256] = {0};
@@ -526,7 +526,6 @@ jobs:
               DeadBox = false;
           }
 
-          // No-Crash protective pause: pauses risky memory mods & cleans logs WITHOUT crashing/exiting game
           static void PerformSafeProtectivePause() {
               ResetAllMemoryFeatures();
               CleanTelemetryLogs();
@@ -641,16 +640,16 @@ jobs:
               template <typename P>
               void* GetVehImpl(P*, long) { return nullptr; }
 
-              template <typename C>
-              auto SetPrimVelImpl(C* c, const FVector& v, int) -> decltype(c->SetPhysicsLinearVelocity(v, false, FName()), void()) {
+              template <typename C, typename Vec>
+              auto SetPrimVelImpl(C* c, const Vec& v, int) -> decltype(c->SetPhysicsLinearVelocity(v, false, FName()), void()) {
                   c->SetPhysicsLinearVelocity(v, false, FName());
               }
-              template <typename C>
-              auto SetPrimVelImpl(C* c, const FVector& v, long) -> decltype(c->SetAllPhysicsLinearVelocity(v, false), void()) {
+              template <typename C, typename Vec>
+              auto SetPrimVelImpl(C* c, const Vec& v, long) -> decltype(c->SetAllPhysicsLinearVelocity(v, false), void()) {
                   c->SetAllPhysicsLinearVelocity(v, false);
               }
-              template <typename C>
-              void SetPrimVelImpl(C*, const FVector&, ...) {}
+              template <typename C, typename Vec>
+              void SetPrimVelImpl(C*, const Vec&, ...) {}
 
               template <typename C>
               auto SetPrimGravImpl(C* c, bool b, int) -> decltype(c->SetEnableGravity(b), void()) {
@@ -664,16 +663,17 @@ jobs:
                   return v->ReplicatedMovement.LinearVelocity;
               }
               template <typename V>
-              FVector GetVehVelImpl(V*, long) { return FVector{0.f, 0.f, 0.f}; }
+              auto GetVehVelImpl(V*, long) -> decltype(FVector{0.f, 0.f, 0.f}) {
+                  return FVector{0.f, 0.f, 0.f};
+              }
 
-              template <typename V>
-              auto SetVehVelImpl(V* v, const FVector& vel, int) -> decltype(v->ReplicatedMovement.LinearVelocity = vel, void()) {
+              template <typename V, typename Vec>
+              auto SetVehVelImpl(V* v, const Vec& vel, int) -> decltype(v->ReplicatedMovement.LinearVelocity = vel, void()) {
                   v->ReplicatedMovement.LinearVelocity = vel;
               }
-              template <typename V>
-              void SetVehVelImpl(V*, const FVector&, long) {}
+              template <typename V, typename Vec>
+              void SetVehVelImpl(V*, const Vec&, long) {}
 
-              // Safe SDK Spectator / Watcher Probe (returns 0 if property differs in SDK version)
               template <typename P>
               auto GetSpectatorCountImpl(P* p, int) -> decltype((int)p->SpectatorNum) {
                   return (int)p->SpectatorNum;
@@ -741,7 +741,7 @@ jobs:
           if m_font:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
 
-          # 7. UI Helpers + Red Spectate/Report Alert + No-Crash Red Risk Banner
+          # 7. UI Helpers + Red Spectate/Report Alert + No-Crash Red Risk Banner (Placed AFTER SDK types)
           ui_and_snap = textwrap.dedent("""\
           static int MenuLang = 0;
 
