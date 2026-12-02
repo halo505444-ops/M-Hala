@@ -60,204 +60,114 @@ jobs:
           import os, re, textwrap
 
           def find_matching_brace(src, open_pos):
-              depth = 0
-              i = open_pos
-              n = len(src)
+              depth, i, n = 0, open_pos, len(src)
               in_str = None
-              in_line_comment = False
-              in_block_comment = False
+              in_lc = in_bc = False
               while i < n:
                   ch = src[i]
                   nxt = src[i + 1] if i + 1 < n else ''
-                  if in_line_comment:
-                      if ch == '\n':
-                          in_line_comment = False
-                  elif in_block_comment:
-                      if ch == '*' and nxt == '/':
-                          in_block_comment = False
-                          i += 1
+                  if in_lc:
+                      if ch == '\n': in_lc = False
+                  elif in_bc:
+                      if ch == '*' and nxt == '/': in_bc = False; i += 1
                   elif in_str:
-                      if ch == '\\':
-                          i += 1
-                      elif ch == in_str:
-                          in_str = None
+                      if ch == '\\': i += 1
+                      elif ch == in_str: in_str = None
                   else:
-                      if ch == '/' and nxt == '/':
-                          in_line_comment = True
-                          i += 1
-                      elif ch == '/' and nxt == '*':
-                          in_block_comment = True
-                          i += 1
-                      elif ch in ('"', "'"):
-                          in_str = ch
-                      elif ch == '{':
-                          depth += 1
+                      if ch == '/' and nxt == '/': in_lc = True; i += 1
+                      elif ch == '/' and nxt == '*': in_bc = True; i += 1
+                      elif ch in ('"', "'"): in_str = ch
+                      elif ch == '{': depth += 1
                       elif ch == '}':
                           depth -= 1
-                          if depth == 0:
-                              return i
+                          if depth == 0: return i
                   i += 1
               return -1
 
-          def replace_func_by_pattern(src, header_regex, replacement):
-              m = re.search(header_regex, src, re.MULTILINE)
-              if not m:
-                  return src, 0
-              open_pos = m.end() - 1
-              end_pos = find_matching_brace(src, open_pos)
-              if end_pos == -1:
-                  return src, 0
-              tail_pos = end_pos + 1
-              if tail_pos < len(src) and src[tail_pos] == ';':
-                  tail_pos += 1
-              return src[:m.start()] + replacement.strip() + src[tail_pos:], 1
+          def replace_func(src, regex, repl):
+              m = re.search(regex, src, re.MULTILINE)
+              if not m: return src, 0
+              end = find_matching_brace(src, m.end() - 1)
+              if end == -1: return src, 0
+              tail = end + 1 + (1 if end + 1 < len(src) and src[end + 1] == ';' else 0)
+              return src[:m.start()] + repl.strip() + src[tail:], 1
 
           FORMS = {
-              '\u0621': ('\uFE80', None, None, None),
-              '\u0622': ('\uFE81', '\uFE82', None, None),
-              '\u0623': ('\uFE83', '\uFE84', None, None),
-              '\u0624': ('\uFE85', '\uFE86', None, None),
-              '\u0625': ('\uFE87', '\uFE88', None, None),
-              '\u0626': ('\uFE89', '\uFE8A', '\uFE8B', '\uFE8C'),
-              '\u0627': ('\uFE8D', '\uFE8E', None, None),
-              '\u0628': ('\uFE8F', '\uFE90', '\uFE91', '\uFE92'),
-              '\u0629': ('\uFE93', '\uFE94', None, None),
-              '\u062A': ('\uFE95', '\uFE96', '\uFE97', '\uFE98'),
-              '\u062B': ('\uFE99', '\uFE9A', '\uFE9B', '\uFE9C'),
-              '\u062C': ('\uFE9D', '\uFE9E', '\uFE9F', '\uFEA0'),
-              '\u062D': ('\uFEA1', '\uFEA2', '\uFEA3', '\uFEA4'),
-              '\u062E': ('\uFEA5', '\uFEA6', '\uFEA7', '\uFEA8'),
-              '\u062F': ('\uFEA9', '\uFEAA', None, None),
-              '\u0630': ('\uFEAB', '\uFEAC', None, None),
-              '\u0631': ('\uFEAD', '\uFEAE', None, None),
-              '\u0632': ('\uFEAF', '\uFEB0', None, None),
-              '\u0633': ('\uFEB1', '\uFEB2', '\uFEB3', '\uFEB4'),
-              '\u0634': ('\uFEB5', '\uFEB6', '\uFEB7', '\uFEB8'),
-              '\u0635': ('\uFEB9', '\uFEBA', '\uFEBB', '\uFEBC'),
-              '\u0636': ('\uFEBD', '\uFEBE', '\uFEBF', '\uFEC0'),
-              '\u0637': ('\uFEC1', '\uFEC2', '\uFEC3', '\uFEC4'),
-              '\u0638': ('\uFEC5', '\uFEC6', '\uFEC7', '\uFEC8'),
-              '\u0639': ('\uFEC9', '\uFECA', '\uFECB', '\uFECC'),
-              '\u063A': ('\uFECD', '\uFECE', '\uFECF', '\uFED0'),
-              '\u0641': ('\uFED1', '\uFED2', '\uFED3', '\uFED4'),
-              '\u0642': ('\uFED5', '\uFED6', '\uFED7', '\uFED8'),
-              '\u0643': ('\uFED9', '\uFEDA', '\uFEDB', '\uFEDC'),
-              '\u0644': ('\uFEDD', '\uFEDE', '\uFEDF', '\uFEE0'),
-              '\u0645': ('\uFEE1', '\uFEE2', '\uFEE3', '\uFEE4'),
-              '\u0646': ('\uFEE5', '\uFEE6', '\uFEE7', '\uFEE8'),
-              '\u0647': ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'),
-              '\u0648': ('\uFEED', '\uFEEE', None, None),
-              '\u0649': ('\uFEEF', '\uFEF0', None, None),
-              '\u064A': ('\uFEF1', '\uFEF2', '\uFEF3', '\uFEF4'),
-              '\u067E': ('\uFB56', '\uFB57', '\uFB58', '\uFB59'),
-              '\u0686': ('\uFB7A', '\uFB7B', '\uFB7C', '\uFB7D'),
-              '\u0695': ('\u0695', '\u0695', None, None),
-              '\u0698': ('\uFB8A', '\uFB8B', None, None),
-              '\u06A4': ('\uFB6A', '\uFB6B', '\uFB6C', '\uFB6D'),
-              '\u06A9': ('\uFB8E', '\uFB8F', '\uFB90', '\uFB91'),
-              '\u06AF': ('\uFB92', '\uFB93', '\uFB94', '\uFB95'),
-              '\u06B5': ('\u06B5', '\u06B5', '\u06B5', '\u06B5'),
-              '\u06BE': ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'),
-              '\u06C6': ('\uFBD9', '\uFBDA', None, None),
-              '\u06CC': ('\uFBFC', '\uFBFD', '\uFBFE', '\uFBFF'),
-              '\u06CE': ('\uFBE4', '\uFBE5', '\uFBE6', '\uFBE7'),
-              '\u06D5': ('\uFEE9', '\uFEEA', None, None),
+              '\u0621':('\uFE80',None,None,None), '\u0622':('\uFE81','\uFE82',None,None),
+              '\u0623':('\uFE83','\uFE84',None,None), '\u0624':('\uFE85','\uFE86',None,None),
+              '\u0625':('\uFE87','\uFE88',None,None), '\u0626':('\uFE89','\uFE8A','\uFE8B','\uFE8C'),
+              '\u0627':('\uFE8D','\uFE8E',None,None), '\u0628':('\uFE8F','\uFE90','\uFE91','\uFE92'),
+              '\u0629':('\uFE93','\uFE94',None,None), '\u062A':('\uFE95','\uFE96','\uFE97','\uFE98'),
+              '\u062B':('\uFE99','\uFE9A','\uFE9B','\uFE9C'), '\u062C':('\uFE9D','\uFE9E','\uFE9F','\uFEA0'),
+              '\u062D':('\uFEA1','\uFEA2','\uFEA3','\uFEA4'), '\u062E':('\uFEA5','\uFEA6','\uFEA7','\uFEA8'),
+              '\u062F':('\uFEA9','\uFEAA',None,None), '\u0630':('\uFEAB','\uFEAC',None,None),
+              '\u0631':('\uFEAD','\uFEAE',None,None), '\u0632':('\uFEAF','\uFEB0',None,None),
+              '\u0633':('\uFEB1','\uFEB2','\uFEB3','\uFEB4'), '\u0634':('\uFEB5','\uFEB6','\uFEB7','\uFEB8'),
+              '\u0635':('\uFEB9','\uFEBA','\uFEBB','\uFEBC'), '\u0636':('\uFEBD','\uFEBE','\uFEBF','\uFEC0'),
+              '\u0637':('\uFEC1','\uFEC2','\uFEC3','\uFEC4'), '\u0638':('\uFEC5','\uFEC6','\uFEC7','\uFEC8'),
+              '\u0639':('\uFEC9','\uFECA','\uFECB','\uFECC'), '\u063A':('\uFECD','\uFECE','\uFECF','\uFED0'),
+              '\u0641':('\uFED1','\uFED2','\uFED3','\uFED4'), '\u0642':('\uFED5','\uFED6','\uFED7','\uFED8'),
+              '\u0643':('\uFED9','\uFEDA','\uFEDB','\uFEDC'), '\u0644':('\uFEDD','\uFEDE','\uFEDF','\uFEE0'),
+              '\u0645':('\uFEE1','\uFEE2','\uFEE3','\uFEE4'), '\u0646':('\uFEE5','\uFEE6','\uFEE7','\uFEE8'),
+              '\u0647':('\uFEE9','\uFEEA','\uFEEB','\uFEEC'), '\u0648':('\uFEED','\uFEEE',None,None),
+              '\u0649':('\uFEEF','\uFEF0',None,None), '\u064A':('\uFEF1','\uFEF2','\uFEF3','\uFEF4'),
+              '\u067E':('\uFB56','\uFB57','\uFB58','\uFB59'), '\u0686':('\uFB7A','\uFB7B','\uFB7C','\uFB7D'),
+              '\u0695':('\u0695','\u0695',None,None), '\u0698':('\uFB8A','\uFB8B',None,None),
+              '\u06A4':('\uFB6A','\uFB6B','\uFB6C','\uFB6D'), '\u06A9':('\uFB8E','\uFB8F','\uFB90','\uFB91'),
+              '\u06AF':('\uFB92','\uFB93','\uFB94','\uFB95'), '\u06B5':('\u06B5','\u06B5','\u06B5','\u06B5'),
+              '\u06BE':('\uFEE9','\uFEEA','\uFEEB','\uFEEC'), '\u06C6':('\uFBD9','\uFBDA',None,None),
+              '\u06CC':('\uFBFC','\uFBFD','\uFBFE','\uFBFF'), '\u06CE':('\uFBE4','\uFBE5','\uFBE6','\uFBE7'),
+              '\u06D5':('\uFEE9','\uFEEA',None,None),
           }
-          LAM_ALEF = {
-              '\u0622': ('\uFEF5', '\uFEF6'),
-              '\u0623': ('\uFEF7', '\uFEF8'),
-              '\u0625': ('\uFEF9', '\uFEFA'),
-              '\u0627': ('\uFEFB', '\uFEFC'),
-          }
+          LAM_ALEF = {'\u0622':('\uFEF5','\uFEF6'),'\u0623':('\uFEF7','\uFEF8'),'\u0625':('\uFEF9','\uFEFA'),'\u0627':('\uFEFB','\uFEFC')}
 
           def shape_rtl(text):
-              chars = list(text)
-              n = len(chars)
-              out = []
-              prev_left = False
-              i = 0
-              while i < n:
+              chars, out, prev_left, i = list(text), [], False, 0
+              while i < len(chars):
                   ch = chars[i]
-                  if ch == '\u0644' and i + 1 < n and chars[i + 1] in LAM_ALEF:
+                  if ch == '\u0644' and i + 1 < len(chars) and chars[i + 1] in LAM_ALEF:
                       iso, fin = LAM_ALEF[chars[i + 1]]
-                      out.append(fin if prev_left else iso)
-                      prev_left = False
-                      i += 2
-                      continue
+                      out.append(fin if prev_left else iso); prev_left = False; i += 2; continue
                   if ch in FORMS:
                       iso, fin, ini, med = FORMS[ch]
-                      prev_ok = prev_left and (fin is not None)
-                      next_ok = False
-                      if ini is not None and i + 1 < n and chars[i + 1] in FORMS:
-                          if FORMS[chars[i + 1]][1] is not None:
-                              next_ok = True
-                      if prev_ok and next_ok and med is not None:
-                          out.append(med)
-                      elif next_ok and ini is not None:
-                          out.append(ini)
-                      elif prev_ok and fin is not None:
-                          out.append(fin)
-                      else:
-                          out.append(iso)
-                      prev_left = (ini is not None)
+                      p_ok = prev_left and fin is not None
+                      n_ok = ini is not None and i + 1 < len(chars) and chars[i + 1] in FORMS and FORMS[chars[i + 1]][1] is not None
+                      out.append(med if (p_ok and n_ok and med) else (ini if (n_ok and ini) else (fin if (p_ok and fin) else iso)))
+                      prev_left = ini is not None
                   else:
-                      out.append(ch)
-                      prev_left = False
+                      out.append(ch); prev_left = False
                   i += 1
-              rev = ''.join(out)[::-1]
-              rev = rev.translate(str.maketrans('()[]', ')(]['))
-              rev = re.sub(r'[A-Za-z0-9_.+/%-]+', lambda m: m.group(0)[::-1], rev)
-              return rev
+              rev = ''.join(out)[::-1].translate(str.maketrans('()[]', ')(]['))
+              return re.sub(r'[A-Za-z0-9_.+/%-]+', lambda m: m.group(0)[::-1], rev)
 
-          def c_lit(s, rtl=False, id_suffix=""):
-              val = shape_rtl(s) if rtl else s
-              val = val + id_suffix
-              res = []
-              for b in val.encode("utf-8"):
-                  if 32 <= b <= 126 and chr(b) not in ('\\', '"'):
-                      res.append(chr(b))
-                  else:
-                      res.append(f"\\{b:03o}")
-              return '"' + ''.join(res) + '"'
+          def c_lit(s, rtl=False, suf=""):
+              val = (shape_rtl(s) if rtl else s) + suf
+              return '"' + ''.join(chr(b) if 32 <= b <= 126 and chr(b) not in ('\\', '"') else f"\\{b:03o}" for b in val.encode("utf-8")) + '"'
 
-          def tr_call(sorani, badini, english, id_suffix=""):
-              return f"Tr({c_lit(sorani, True, id_suffix)}, {c_lit(badini, True, id_suffix)}, {c_lit(english, False, id_suffix)})"
+          def tr(s, b, e, suf=""):
+              return f"Tr({c_lit(s, True, suf)}, {c_lit(b, True, suf)}, {c_lit(e, False, suf)})"
 
           logo_hdr = "build_work/ENGINE/ESP/MHLogoData.h"
           if os.path.exists("IMG_5339.JPG") and os.path.getsize("IMG_5339.JPG") > 100:
-              raw_bytes = open("IMG_5339.JPG", "rb").read()
-              lines = [
-                  "#pragma once",
-                  f"static const unsigned int mh_logo_jpg_len = {len(raw_bytes)};",
-                  "static const unsigned char mh_logo_jpg[] = {"
-              ]
-              for i in range(0, len(raw_bytes), 16):
-                  chunk = ", ".join(f"0x{b:02x}" for b in raw_bytes[i:i+16])
-                  lines.append(f"    {chunk},")
-              lines.append("};")
-              with open(logo_hdr, "w", encoding="utf-8") as f:
-                  f.write("\n".join(lines) + "\n")
+              raw = open("IMG_5339.JPG", "rb").read()
+              with open(logo_hdr, "w") as f:
+                  f.write(f"#pragma once\nstatic const unsigned int mh_logo_jpg_len = {len(raw)};\nstatic const unsigned char mh_logo_jpg[] = {{\n")
+                  for i in range(0, len(raw), 16):
+                      f.write("    " + ", ".join(f"0x{b:02x}" for b in raw[i:i+16]) + ",\n")
+                  f.write("};\n")
           else:
-              with open(logo_hdr, "w", encoding="utf-8") as f:
-                  f.write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = { 0 };\n")
+              open(logo_hdr, "w").write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = {0};\n")
 
-          for root, _, files in os.walk("build_work/ENGINE"):
-              for fn in files:
-                  if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
-                      fp = os.path.join(root, fn)
-                      try:
-                          with open(fp, "r", encoding="utf-8", errors="ignore") as f:
-                              txt = f.read()
-                          if "netinet6/in6.h" in txt:
-                              txt = txt.replace("netinet6/in6.h", "netinet/in.h")
-                              with open(fp, "w", encoding="utf-8") as f:
-                                  f.write(txt)
-                      except Exception:
-                          pass
+          for r, _, fs in os.walk("build_work/ENGINE"):
+              for fn in fs:
+                  if fn.endswith((".h",".hpp",".m",".mm",".c",".cpp")):
+                      fp = os.path.join(r, fn)
+                      t = open(fp, "r", errors="ignore").read()
+                      if "netinet6/in6.h" in t: open(fp, "w").write(t.replace("netinet6/in6.h", "netinet/in.h"))
 
           pubgload_path = "build_work/ENGINE/ESP/PubgLoad.mm"
           if os.path.exists(pubgload_path):
-              new_pubgload = textwrap.dedent("""\
+              open(pubgload_path, "w").write(textwrap.dedent("""\
               #import <UIKit/UIKit.h>
               #import "PubgLoad.h"
               #import "metalbiew.h"
@@ -414,13 +324,10 @@ jobs:
                   [gesture setTranslation:CGPointZero inView:mhFloatButton.superview];
               }
               @end
-              """)
-              with open(pubgload_path, "w", encoding="utf-8") as f:
-                  f.write(new_pubgload)
+              """))
 
           mm_path = "build_work/ENGINE/metalbiew.mm"
-          with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
-              code = f.read().replace("\r\n", "\n")
+          code = open(mm_path, "r", errors="ignore").read().replace("\r\n", "\n")
 
           actors_offset_hex = "0xA0"
           m_orig_ga = re.search(r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{([\s\S]{0,1200}?)\}", code)
@@ -458,9 +365,9 @@ jobs:
               return (uintptr_t)_dyld_get_image_vmaddr_slide(0);
           }
           """)
-          code, _ = replace_func_by_pattern(code, r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{", new_get_base)
+          code, _ = replace_func(code, r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{", new_get_base)
 
-          code, _ = replace_func_by_pattern(
+          code, _ = replace_func(
               code,
               r"(?:static\s+)?(?:bool|BOOL)\s+isJailbroken\s*\(\s*\)\s*\{",
               "static bool isJailbroken() { return false; }"
@@ -827,6 +734,18 @@ jobs:
               if (found > 0) g_BonesReady = true;
           }
 
+          static bool IsValidActorsArray(TArray<AActor*>* arr) {
+              if (!IsValidAddress((kaddr)arr)) return false;
+              int n = arr->Num();
+              if (n <= 0 || n > 12000) return false;
+              int validCount = 0;
+              int step = std::max(1, n / 12);
+              for (int i = 0; i < n; i += step) {
+                  if (IsValidAddress((kaddr)(*arr)[i])) validCount++;
+              }
+              return validCount > 0;
+          }
+
           static UWorld* FindSafeUWorld() {
               if (IsValidAddress((kaddr)GEWorld) && IsValidAddress((kaddr)GEWorld->PersistentLevel)) {
                   return GEWorld;
@@ -874,13 +793,13 @@ jobs:
           static TArray<AActor*>* FindSafeActors(ULevel* level) {
               if (!IsValidAddress((kaddr)level)) return nullptr;
               auto *arr = MHSDK::GetActors(level);
-              if (IsValidAddress((kaddr)arr) && arr->Num() > 0 && arr->Num() <= 12000 && IsValidAddress((kaddr)arr->GetData())) {
+              if (IsValidActorsArray(arr)) {
                   return arr;
               }
               static const uintptr_t fallbackOffsets[] = { 0xA0, 0x98, 0xA8, 0x90 };
               for (uintptr_t off : fallbackOffsets) {
                   auto *cand = (TArray<AActor*>*)((uintptr_t)level + off);
-                  if (IsValidAddress((kaddr)cand) && cand->Num() > 0 && cand->Num() <= 12000 && IsValidAddress((kaddr)cand->GetData())) {
+                  if (IsValidActorsArray(cand)) {
                       return cand;
                   }
               }
@@ -941,9 +860,6 @@ jobs:
                       break;
                   }
               }
-
-              g_PlayerController = pc;
-              g_LocalPlayer = localChar;
 
               static bool prevWide = false;
               if (WideView) {
@@ -1054,12 +970,12 @@ jobs:
 
                   if (!headOnScreen || !footOnScreen) continue;
 
-                  float boxH = std::max(16.0f, std::fabs(foot2D.Y - head2D.Y));
+                  float boxH = std::max(16.0f, foot2D.Y - head2D.Y);
                   float boxW = boxH * 0.52f;
                   float x1 = head2D.X - boxW * 0.5f;
                   float y1 = head2D.Y;
                   float x2 = head2D.X + boxW * 0.5f;
-                  float y2 = y1 + boxH;
+                  float y2 = foot2D.Y;
 
                   ImU32 mainCol = isBot ? IM_COL32(255, 255, 255, 245) : IM_COL32(0, 228, 255, 255);
                   ImU32 accentGold = IM_COL32(245, 183, 0, 255);
@@ -1682,7 +1598,7 @@ jobs:
               return base + 0x10AF7CE68;
           }
           """)
-          code, _ = replace_func_by_pattern(code, r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{", new_obbbbl)
+          code, _ = replace_func(code, r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{", new_obbbbl)
 
           new_getgnames = textwrap.dedent("""\
           TNameEntryArray *GetGNames() {
@@ -1701,9 +1617,9 @@ jobs:
               return fn ? fn() : nullptr;
           }
           """)
-          code, _ = replace_func_by_pattern(code, r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{", new_getgnames)
+          code, _ = replace_func(code, r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{", new_getgnames)
 
-          code, _ = replace_func_by_pattern(
+          code, _ = replace_func(
               code,
               r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{",
               "std::vector<AActor *> getActors() { return std::vector<AActor *>(); }"
@@ -1755,8 +1671,8 @@ jobs:
           {
           }
           """)
-          code, _ = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load\s*\{", new_load)
-          code, _ = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load1\s*\{", new_load1)
+          code, _ = replace_func(code, r"\+\s*\(void\)\s*load\s*\{", new_load)
+          code, _ = replace_func(code, r"\+\s*\(void\)\s*load1\s*\{", new_load1)
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
