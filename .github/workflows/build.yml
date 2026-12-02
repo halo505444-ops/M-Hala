@@ -408,7 +408,7 @@ jobs:
           ui_and_metal_esp = textwrap.dedent("""\
           static int MenuLang = 0;
 
-          static inline const char* Tr(const char* sorani, const char* badini, const char* english) {
+          static inline const char* tr(const char* sorani, const char* badini, const char* english) {
               if (MenuLang == 0) return sorani;
               if (MenuLang == 1) return badini;
               return english;
@@ -1191,12 +1191,12 @@ jobs:
                   ImGui::PopStyleColor(3);
               }};
 
-              drawNavPill({tr_call("سەرەکی", "سەرەکی", "HOME", "##nt1")}, 1); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_call("بینین", "دیتن", "VISUAL", "##nt2")}, 2); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_call("ئایمبۆت", "ئایمبۆت", "AIMBOT", "##nt3")}, 3); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_call("گشتی", "گشتی", "MISC", "##nt4")}, 4); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_call("سکین", "سکین", "SKIN", "##nt5")}, 5); ImGui::SameLine(0.0f, 5.0f);
-              drawNavPill({tr_call("زمان", "زمان", "LANG", "##nt6")}, 6);
+              drawNavPill({tr("سەرەکی", "سەرەکی", "HOME", "##nt1")}, 1); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr("بینین", "دیتن", "VISUAL", "##nt2")}, 2); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr("ئایمبۆت", "ئایمبۆت", "AIMBOT", "##nt3")}, 3); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr("گشتی", "گشتی", "MISC", "##nt4")}, 4); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr("سکین", "سکین", "SKIN", "##nt5")}, 5); ImGui::SameLine(0.0f, 5.0f);
+              drawNavPill({tr("زمان", "زمان", "LANG", "##nt6")}, 6);
 
               ImGui::Spacing();
 
@@ -1208,7 +1208,7 @@ jobs:
               if (Settings::Tab == 1) {{
                   ImGui::BeginChild("##home_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("زانیاری سیستەم", "پێزانینێن سیستەمی", "SYSTEM INFO")}, goldCol);
+                      MHCardHeader({tr("زانیاری سیستەم", "پێزانینێن سیستەمی", "SYSTEM INFO")}, goldCol);
 
                       NSString *devName = [[UIDevice currentDevice] name];
                       NSDateFormatter *df = [[NSDateFormatter alloc] init];
@@ -1216,30 +1216,30 @@ jobs:
                       NSString *dateStr = [df stringFromDate:[NSDate date]];
                       NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
 
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("ئامێر", "ئامیر", "Device")});
+                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr("ئامێر", "ئامیر", "Device")});
                       ImGui::SameLine();
                       ImGui::Text("%s", devName ? [devName UTF8String] : "iPhone");
 
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("دۆخی SDK", "ڕەوشا SDK", "SDK Status")});
+                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr("دۆخی SDK", "ڕەوشا SDK", "SDK Status")});
                       ImGui::SameLine();
                       if (g_SDKReady) {{
-                          ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_call("چالاکە (Metal)", "کارایە (Metal)", "Active (Metal)")});
+                          ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr("چالاکە (Metal)", "کارایە (Metal)", "Active (Metal)")});
                       }} else {{
-                          ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "%s", {tr_call("چاوەڕوانی یاری...", "چاڤەڕێی یاریێ...", "Initializing...")});
+                          ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "%s", {tr("چاوەڕوانی یاری...", "چاڤەڕێی یاریێ...", "Initializing...")});
                       }}
 
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("کات", "دەم", "Time")});
+                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr("کات", "دەم", "Time")});
                       ImGui::SameLine();
                       ImGui::Text("%s", dateStr ? [dateStr UTF8String] : "");
 
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("ناسنامە", "ناسنامە", "Bundle")});
+                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr("ناسنامە", "ناسنامە", "Bundle")});
                       ImGui::SameLine();
                       ImGui::Text("%s", bid ? [bid UTF8String] : "com.rekoo.pubgm");
 
                       ImGui::Spacing();
                       ImGui::Separator();
                       ImGui::Spacing();
-                      ImGui::TextColored(cyanCol, "%s", {tr_call("زمان: کوردی سۆرانی", "زمان: کوردی بادینی", "Language: English")});
+                      ImGui::TextColored(cyanCol, "%s", {tr("زمان: کوردی سۆرانی", "زمان: کوردی بادینی", "Language: English")});
                   }}
                   ImGui::EndChild();
 
@@ -1248,41 +1248,41 @@ jobs:
                   ImGui::BeginChild("##home_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader("MAMAHALA CONTROL", cyanCol);
-                      ImGui::TextWrapped("%s", {tr_call("بەخێربێیت بۆ وەشانی تایبەتی MAMAHALA بۆ 4.7 TW", "بخێرهاتی بۆ وەشانێ تایبەت یێ MAMAHALA بۆ 4.7 TW", "Welcome to MAMAHALA VIP Edition for PUBG 4.7 TW")});
+                      ImGui::TextWrapped("%s", {tr("بەخێربێیت بۆ وەشانی تایبەتی MAMAHALA بۆ 4.7 TW", "بخێرهاتی بۆ وەشانێ تایبەت یێ MAMAHALA بۆ 4.7 TW", "Welcome to MAMAHALA VIP Edition for PUBG 4.7 TW")});
                       ImGui::Spacing();
                       ImGui::Separator();
                       ImGui::Spacing();
 
-                      if (MHToggle({tr_call("چالاککردنی خێرای ESP", "کاراکرنا بلەز یا ESP", "Quick ESP", "##qh_esp")}, &ESPPlayer)) {{
+                      if (MHToggle({tr("چالاککردنی خێرای ESP", "کاراکرنا بلەز یا ESP", "Quick ESP", "##qh_esp")}, &ESPPlayer)) {{
                           configManager::putBoolean(config, "playerSwitch", "esp", ESPPlayer);
                       }}
                       ImGui::Spacing();
-                      if (MHToggle({tr_call("چالاککردنی خێرای ئایمبۆت", "کاراکرنا بلەز یا ئایمبۆتی", "Quick Aimbot", "##qh_aim")}, &preferences.Config.SilentAim.AimBot)) {{
+                      if (MHToggle({tr("چالاککردنی خێرای ئایمبۆت", "کاراکرنا بلەز یا ئایمبۆتی", "Quick Aimbot", "##qh_aim")}, &preferences.Config.SilentAim.AimBot)) {{
                           configManager::putBoolean(config, "SilentAim", "AimBot", preferences.Config.SilentAim.AimBot);
                       }}
                       ImGui::Spacing();
-                      MHToggle({tr_call("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##qh_ipad")}, &WideView);
+                      MHToggle({tr("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##qh_ipad")}, &WideView);
                   }}
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 2) {{
                   ImGui::BeginChild("##esp_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("بینینی سەرەکی", "دیتنا سەرەکی", "CORE VISUALS")}, goldCol);
-                      if (MHToggle({tr_call("چالاککردنی ESP", "کاراکرنا ESP", "Enable ESP", "##e_main")}, &ESPPlayer)) {{
+                      MHCardHeader({tr("بینینی سەرەکی", "دیتنا سەرەکی", "CORE VISUALS")}, goldCol);
+                      if (MHToggle({tr("چالاککردنی ESP", "کاراکرنا ESP", "Enable ESP", "##e_main")}, &ESPPlayer)) {{
                           configManager::putBoolean(config, "playerSwitch", "esp", ESPPlayer);
                       }}
                       ImGui::Spacing();
-                      if (MHToggle({tr_call("هێڵی دوژمن", "هێلا دوژمنی", "Snapline", "##e_line")}, &Config.ESPMenu.Line)) {{
+                      if (MHToggle({tr("هێڵی دوژمن", "هێلا دوژمنی", "Snapline", "##e_line")}, &Config.ESPMenu.Line)) {{
                           configManager::putBoolean(config, "playerSwitch", "line", Config.ESPMenu.Line);
                       }}
-                      if (MHToggle({tr_call("چوارچێوە", "چارچووڤە", "2D Box", "##e_box")}, &Config.ESPMenu.Box)) {{
+                      if (MHToggle({tr("چوارچێوە", "چارچووڤە", "2D Box", "##e_box")}, &Config.ESPMenu.Box)) {{
                           configManager::putBoolean(config, "playerSwitch", "box", Config.ESPMenu.Box);
                       }}
-                      if (MHToggle({tr_call("ئێسکبەندی", "هەستیک", "Skeleton", "##e_bone")}, &Config.ESPMenu.Skeleton)) {{
+                      if (MHToggle({tr("ئێسکبەندی", "هەستیک", "Skeleton", "##e_bone")}, &Config.ESPMenu.Skeleton)) {{
                           configManager::putBoolean(config, "playerSwitch", "bone", Config.ESPMenu.Skeleton);
                       }}
-                      if (MHToggle({tr_call("تەندروستی", "ساخلەمی", "Health Bar", "##e_hp")}, &Config.ESPMenu.Health)) {{
+                      if (MHToggle({tr("تەندروستی", "ساخلەمی", "Health Bar", "##e_hp")}, &Config.ESPMenu.Health)) {{
                           configManager::putBoolean(config, "playerSwitch", "health", Config.ESPMenu.Health);
                       }}
                   }}
@@ -1292,23 +1292,23 @@ jobs:
 
                   ImGui::BeginChild("##esp_right", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("زانیاری یاریزان", "پێزانینێن یاریزانی", "PLAYER INFO")}, cyanCol);
-                      if (MHToggle({tr_call("ناوی یاریزان", "ناڤێ یاریزانی", "Player Name", "##e_name")}, &Config.ESPMenu.Name)) {{
+                      MHCardHeader({tr("زانیاری یاریزان", "پێزانینێن یاریزانی", "PLAYER INFO")}, cyanCol);
+                      if (MHToggle({tr("ناوی یاریزان", "ناڤێ یاریزانی", "Player Name", "##e_name")}, &Config.ESPMenu.Name)) {{
                           configManager::putBoolean(config, "playerSwitch", "name", Config.ESPMenu.Name);
                       }}
-                      if (MHToggle({tr_call("دووری", "دوراتی", "Distance", "##e_dist")}, &Config.ESPMenu.Distance)) {{
+                      if (MHToggle({tr("دووری", "دوراتی", "Distance", "##e_dist")}, &Config.ESPMenu.Distance)) {{
                           configManager::putBoolean(config, "playerSwitch", "distance", Config.ESPMenu.Distance);
                       }}
-                      if (MHToggle({tr_call("ژمارەی تیم", "ژمارا تیمی", "Team ID", "##e_tid")}, &Config.ESPMenu.TeamID)) {{
+                      if (MHToggle({tr("ژمارەی تیم", "ژمارا تیمی", "Team ID", "##e_tid")}, &Config.ESPMenu.TeamID)) {{
                           configManager::putBoolean(config, "playerSwitch", "teamid", Config.ESPMenu.TeamID);
                       }}
-                      if (MHToggle({tr_call("ڕادار 360", "ڕادار 360", "Radar 360", "##e_rad")}, &Config.ESPMenu.Alert)) {{
+                      if (MHToggle({tr("ڕادار 360", "ڕادار 360", "Radar 360", "##e_rad")}, &Config.ESPMenu.Alert)) {{
                           configManager::putBoolean(config, "playerSwitch", "radar360", Config.ESPMenu.Alert);
                       }}
-                      if (MHToggle({tr_call("ژمارەی دوژمنان", "ژمارا دوژمنان", "Enemy Counter", "##e_cnt")}, &Config.ESPMenu.Enemies)) {{
+                      if (MHToggle({tr("ژمارەی دوژمنان", "ژمارا دوژمنان", "Enemy Counter", "##e_cnt")}, &Config.ESPMenu.Enemies)) {{
                           configManager::putBoolean(config, "playerSwitch", "enemies", Config.ESPMenu.Enemies);
                       }}
-                      if (MHToggle({tr_call("لابردنی بۆت", "ڤەشارتنا بۆتان", "Ignore Bot", "##e_bot")}, &Config.ESPMenu.HideBot)) {{
+                      if (MHToggle({tr("لابردنی بۆت", "ڤەشارتنا بۆتان", "Ignore Bot", "##e_bot")}, &Config.ESPMenu.HideBot)) {{
                           configManager::putBoolean(config, "playerSwitch", "ignorebot", Config.ESPMenu.HideBot);
                       }}
                   }}
@@ -1317,18 +1317,18 @@ jobs:
               else if (Settings::Tab == 3) {{
                   ImGui::BeginChild("##aim_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("کۆنتڕۆڵی ئایمبۆت", "کۆنتڕۆلا ئایمبۆتی", "AIMBOT CONTROLS")}, goldCol);
-                      if (MHToggle({tr_call("چالاککردنی ئایمبۆت", "کاراکرنا ئایمبۆتی", "Enable Aimbot", "##a_on")}, &preferences.Config.SilentAim.AimBot)) {{
+                      MHCardHeader({tr("کۆنتڕۆڵی ئایمبۆت", "کۆنتڕۆلا ئایمبۆتی", "AIMBOT CONTROLS")}, goldCol);
+                      if (MHToggle({tr("چالاککردنی ئایمبۆت", "کاراکرنا ئایمبۆتی", "Enable Aimbot", "##a_on")}, &preferences.Config.SilentAim.AimBot)) {{
                           configManager::putBoolean(config, "SilentAim", "AimBot", preferences.Config.SilentAim.AimBot);
                       }}
                       ImGui::Spacing();
-                      if (MHToggle({tr_call("پیشاندانی بازنەی FOV", "نیشادانا بازنێ FOV", "Show FOV Circle", "##a_fov")}, &ShowFov)) {{
+                      if (MHToggle({tr("پیشاندانی بازنەی FOV", "نیشادانا بازنێ FOV", "Show FOV Circle", "##a_fov")}, &ShowFov)) {{
                           configManager::putBoolean(config, "SilentAim", "ShowFov", ShowFov);
                       }}
-                      if (MHToggle({tr_call("پشتگوێخستنی نۆک", "نەگرتنا نۆکان", "Ignore Knocked", "##a_knk")}, &preferences.Config.SilentAim.IgnoreKnocked)) {{
+                      if (MHToggle({tr("پشتگوێخستنی نۆک", "نەگرتنا نۆکان", "Ignore Knocked", "##a_knk")}, &preferences.Config.SilentAim.IgnoreKnocked)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreKnocked", preferences.Config.SilentAim.IgnoreKnocked);
                       }}
-                      if (MHToggle({tr_call("پشتگوێخستنی بۆت", "نەگرتنا بۆتان", "Ignore Bot", "##a_bot")}, &preferences.Config.SilentAim.IgnoreBot)) {{
+                      if (MHToggle({tr("پشتگوێخستنی بۆت", "نەگرتنا بۆتان", "Ignore Bot", "##a_bot")}, &preferences.Config.SilentAim.IgnoreBot)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreBot", preferences.Config.SilentAim.IgnoreBot);
                       }}
                   }}
@@ -1338,37 +1338,37 @@ jobs:
 
                   ImGui::BeginChild("##aim_right", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("وردەکاری ئایم", "هوورکاتیێن ئایمی", "AIM TUNING")}, cyanCol);
+                      MHCardHeader({tr("وردەکاری ئایم", "هوورکاتیێن ئایمی", "AIM TUNING")}, cyanCol);
                       ImGui::PushItemWidth(155.0f);
                       const char *chedoaimm[5] = {{
-                          {tr_call("بەردەوام", "بەردەوام", "ALWAYS")},
-                          {tr_call("تەقەکردن", "تەقەکرن", "FIRE")},
-                          {tr_call("سکۆپ", "سکۆپ", "SCOPE")},
-                          {tr_call("تەقە + سکۆپ", "تەقە + سکۆپ", "FIRE + SCOPE")},
-                          {tr_call("ئۆتۆ", "ئۆتۆ", "AUTO")}
+                          {tr("بەردەوام", "بەردەوام", "ALWAYS")},
+                          {tr("تەقەکردن", "تەقەکرن", "FIRE")},
+                          {tr("سکۆپ", "سکۆپ", "SCOPE")},
+                          {tr("تەقە + سکۆپ", "تەقە + سکۆپ", "FIRE + SCOPE")},
+                          {tr("ئۆتۆ", "ئۆتۆ", "AUTO")}
                       }};
-                      if (ImGui::Combo({tr_call("شێواز", "شێوە", "Mode", "##a_m")}, &chedoaim, chedoaimm, IM_ARRAYSIZE(chedoaimm))) {{
+                      if (ImGui::Combo({tr("شێواز", "شێوە", "Mode", "##a_m")}, &chedoaim, chedoaimm, IM_ARRAYSIZE(chedoaimm))) {{
                           configManager::putInteger(config, "SilentAim", "AimMode", chedoaim);
                       }}
 
                       const char *targets[4] = {{
-                          {tr_call("سەر", "سەر", "HEAD")},
-                          {tr_call("مل", "ستۆ", "NECK")},
-                          {tr_call("سینگ", "سینگ", "CHEST")},
-                          {tr_call("سک", "زک", "BELLY")}
+                          {tr("سەر", "سەر", "HEAD")},
+                          {tr("مل", "ستۆ", "NECK")},
+                          {tr("سینگ", "سینگ", "CHEST")},
+                          {tr("سک", "زک", "BELLY")}
                       }};
-                      if (ImGui::Combo({tr_call("ئامانج", "ئارمانج", "Target", "##a_t")}, &Istargets, targets, IM_ARRAYSIZE(targets))) {{
+                      if (ImGui::Combo({tr("ئامانج", "ئارمانج", "Target", "##a_t")}, &Istargets, targets, IM_ARRAYSIZE(targets))) {{
                           configManager::putInteger(config, "SilentAim", "AimTarget", Istargets);
                       }}
 
                       const char *smoothList[5] = {{
-                          {tr_call("سەلامەت", "سەلامەت", "SAFE")},
-                          {tr_call("هێواش", "هێدی", "SLOW")},
-                          {tr_call("ناوەند", "ناڤەند", "MEDIUM")},
-                          {tr_call("خێرا", "بلەز", "FAST")},
-                          {tr_call("توند", "توند", "LOCK")}
+                          {tr("سەلامەت", "سەلامەت", "SAFE")},
+                          {tr("هێواش", "هێدی", "SLOW")},
+                          {tr("ناوەند", "ناڤەند", "MEDIUM")},
+                          {tr("خێرا", "بلەز", "FAST")},
+                          {tr("توند", "توند", "LOCK")}
                       }};
-                      if (ImGui::Combo({tr_call("خێرایی", "لەزاتی", "Speed", "##a_s")}, &smoothIndex, smoothList, IM_ARRAYSIZE(smoothList))) {{
+                      if (ImGui::Combo({tr("خێرایی", "لەزاتی", "Speed", "##a_s")}, &smoothIndex, smoothList, IM_ARRAYSIZE(smoothList))) {{
                           switch (smoothIndex) {{
                               case 0: AimBotSpeed = 15.0f; break;
                               case 1: AimBotSpeed = 10.0f; break;
@@ -1380,13 +1380,13 @@ jobs:
                           configManager::putFloat(config, "SilentAim", "Smooth", AimBotSpeed);
                       }}
 
-                      if (ImGui::SliderFloat({tr_call("بازنە", "بازنە", "FOV", "##a_sf")}, &preferences.Config.SilentAim.Fov, 20.0f, 500.0f, "%.0f")) {{
+                      if (ImGui::SliderFloat({tr("بازنە", "بازنە", "FOV", "##a_sf")}, &preferences.Config.SilentAim.Fov, 20.0f, 500.0f, "%.0f")) {{
                           configManager::putFloat(config, "SilentAim", "FovValue", preferences.Config.SilentAim.Fov);
                       }}
-                      if (ImGui::SliderFloat({tr_call("دووری", "دوراتی", "Dist", "##a_sd")}, &AimBotDistance, 10.0f, 300.0f, "%.0f m")) {{
+                      if (ImGui::SliderFloat({tr("دووری", "دوراتی", "Dist", "##a_sd")}, &AimBotDistance, 10.0f, 300.0f, "%.0f m")) {{
                           configManager::putFloat(config, "SilentAim", "Distance", AimBotDistance);
                       }}
-                      if (ImGui::SliderFloat({tr_call("لەرزین", "لەرین", "Recoil", "##a_sr")}, &IsAimBotRecc, 0.0f, 3.0f, "%.1f")) {{
+                      if (ImGui::SliderFloat({tr("لەرزین", "لەرین", "Recoil", "##a_sr")}, &IsAimBotRecc, 0.0f, 3.0f, "%.1f")) {{
                           configManager::putFloat(config, "SilentAim", "Recoil", IsAimBotRecc);
                       }}
                       ImGui::PopItemWidth();
@@ -1396,12 +1396,12 @@ jobs:
               else if (Settings::Tab == 4) {{
                   ImGui::BeginChild("##misc_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("کامێرا و دیمەن", "کامیرا و دیمەن", "CAMERA & VIEW")}, goldCol);
-                      MHToggle({tr_call("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##m_ipad")}, &WideView);
+                      MHCardHeader({tr("کامێرا و دیمەن", "کامیرا و دیمەن", "CAMERA & VIEW")}, goldCol);
+                      MHToggle({tr("دیمەنی ئایپاد", "دیمەنێ ئایپادی", "iPad View", "##m_ipad")}, &WideView);
                       ImGui::Spacing();
                       if (WideView) {{
                           ImGui::PushItemWidth(170.0f);
-                          ImGui::SliderInt({tr_call("دووری کامێرا", "دوراتیا کامیرێ", "FOV", "##m_tpp")}, &WideValue, 50, 150);
+                          ImGui::SliderInt({tr("دووری کامێرا", "دوراتیا کامیرێ", "FOV", "##m_tpp")}, &WideValue, 50, 150);
                           ImGui::PopItemWidth();
                       }}
                   }}
@@ -1411,26 +1411,26 @@ jobs:
 
                   ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("ڕێکخستنی گشتی", "ڕێکخستنا گشتی", "GENERAL")}, cyanCol);
+                      MHCardHeader({tr("ڕێکخستنی گشتی", "ڕێکخستنا گشتی", "GENERAL")}, cyanCol);
                       ImGui::TextColored(goldCol, "MAMAHALA VIP");
                       ImGui::Spacing();
-                      ImGui::TextWrapped("%s", {tr_call("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن.", "All settings auto-save to MAMAHALA.ini.")});
+                      ImGui::TextWrapped("%s", {tr("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن.", "All settings auto-save to MAMAHALA.ini.")});
                   }}
                   ImGui::EndChild();
               }}
               else if (Settings::Tab == 5) {{
                   ImGui::BeginChild("##skin_card", ImVec2(0, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("گۆڕینی سکینی MAMAHALA", "گوهۆڕینا سکینێن MAMAHALA", "MAMAHALA SKIN STUDIO")}, goldCol);
-                      if (MHToggle({tr_call("سکین", "سکین", "Skin", "##s_on")}, &ModSkinn)) {{
+                      MHCardHeader({tr("گۆڕینی سکینی MAMAHALA", "گوهۆڕینا سکینێن MAMAHALA", "MAMAHALA SKIN STUDIO")}, goldCol);
+                      if (MHToggle({tr("سکین", "سکین", "Skin", "##s_on")}, &ModSkinn)) {{
                           configManager::putBoolean(config, "modSwitch", "skin", ModSkinn);
                       }}
                       ImGui::SameLine(175.0f);
-                      if (MHToggle({tr_call("نامەی کوشتن", "ناما کوشتنێ", "Kill Msg", "##s_km")}, &KillMessage)) {{
+                      if (MHToggle({tr("نامەی کوشتن", "ناما کوشتنێ", "Kill Msg", "##s_km")}, &KillMessage)) {{
                           configManager::putBoolean(config, "modSwitch", "killmsg", KillMessage);
                       }}
                       ImGui::SameLine(360.0f);
-                      if (MHToggle({tr_call("سندوقی مردوو", "سندۆقا مری", "Dead Box", "##s_db")}, &DeadBox)) {{
+                      if (MHToggle({tr("سندوقی مردوو", "سندۆقا مری", "Dead Box", "##s_db")}, &DeadBox)) {{
                           configManager::putBoolean(config, "modSwitch", "deadbox", DeadBox);
                       }}
 
@@ -1442,9 +1442,9 @@ jobs:
                               if (ImGui::Button(lbl, ImVec2(170.0f, 24.0f))) Setting::Tabs = sid;
                               if (act) ImGui::PopStyleColor();
                           }};
-                          drawSkinSub({tr_call("یاریزان", "یاریزان", "Player", "##st1")}, 1); ImGui::SameLine();
-                          drawSkinSub({tr_call("چەکەکان", "چەک", "Weapons", "##st2")}, 2); ImGui::SameLine();
-                          drawSkinSub({tr_call("ئۆتۆمبێل", "ترومبێل", "Vehicles", "##st3")}, 3);
+                          drawSkinSub({tr("یاریزان", "یاریزان", "Player", "##st1")}, 1); ImGui::SameLine();
+                          drawSkinSub({tr("چەکەکان", "چەک", "Weapons", "##st2")}, 2); ImGui::SameLine();
+                          drawSkinSub({tr("ئۆتۆمبێل", "ترومبێل", "Vehicles", "##st3")}, 3);
 
                           ImGui::BeginChild("##skin_list", ImVec2(0, 0), false);
                           ImGui::PushItemWidth(160.0f);
@@ -1502,7 +1502,7 @@ jobs:
               else if (Settings::Tab == 6) {{
                   ImGui::BeginChild("##lang_left", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr_call("هەڵبژاردنی زمان", "هەلبژارتنا زمانی", "SELECT LANGUAGE")}, goldCol);
+                      MHCardHeader({tr("هەڵبژاردنی زمان", "هەلبژارتنا زمانی", "SELECT LANGUAGE")}, goldCol);
 
                       auto drawLangCardBtn = [&](const char* lbl, int idx) {{
                           bool sel = (MenuLang == idx);
@@ -1542,7 +1542,7 @@ jobs:
                       ImGui::Spacing();
                       ImGui::Separator();
                       ImGui::Spacing();
-                      ImGui::TextWrapped("%s", {tr_call("زمانی هەڵبژێردراو یەکسەر لەسەر هەموو مینیوەکە جێبەجێ دەبێت و پاشەکەوت دەکرێت.", "زمانێ هەلبژارتی ئێکسەر ل سەر هەمی مینوی کار دکەت و دهێتە پاراستن.", "Selected language applies instantly and saves automatically.")});
+                      ImGui::TextWrapped("%s", {tr("زمانی هەڵبژێردراو یەکسەر لەسەر هەموو مینیوەکە جێبەجێ دەبێت و پاشەکەوت دەکرێت.", "زمانێ هەلبژارتی ئێکسەر ل سەر هەمی مینوی کار دکەت و دهێتە پاراستن.", "Selected language applies instantly and saves automatically.")});
                   }}
                   ImGui::EndChild();
               }}
