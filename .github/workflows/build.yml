@@ -54,7 +54,7 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Patch MAMAHALA Bilingual Fonts, Movable Logo & Working Metal ESP
+      - name: Patch MAMAHALA Bilingual Fonts, Movable Logo & Option 2 Metal ESP
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
@@ -67,59 +67,103 @@ jobs:
                   ch = src[i]
                   nxt = src[i + 1] if i + 1 < n else ''
                   if in_lc:
-                      if ch == '\n': in_lc = False
+                      if ch == '\n':
+                          in_lc = False
                   elif in_bc:
-                      if ch == '*' and nxt == '/': in_bc = False; i += 1
+                      if ch == '*' and nxt == '/':
+                          in_block_comment = False
+                          in_bc = False
+                          i += 1
                   elif in_str:
-                      if ch == '\\': i += 1
-                      elif ch == in_str: in_str = None
+                      if ch == '\\':
+                          i += 1
+                      elif ch == in_str:
+                          in_str = None
                   else:
-                      if ch == '/' and nxt == '/': in_lc = True; i += 1
-                      elif ch == '/' and nxt == '*': in_bc = True; i += 1
-                      elif ch in ('"', "'"): in_str = ch
-                      elif ch == '{': depth += 1
+                      if ch == '/' and nxt == '/':
+                          in_lc = True
+                          i += 1
+                      elif ch == '/' and nxt == '*':
+                          in_bc = True
+                          i += 1
+                      elif ch in ('"', "'"):
+                          in_str = ch
+                      elif ch == '{':
+                          depth += 1
                       elif ch == '}':
                           depth -= 1
-                          if depth == 0: return i
+                          if depth == 0:
+                              return i
                   i += 1
               return -1
 
           def replace_func(src, regex, repl):
               m = re.search(regex, src, re.MULTILINE)
-              if not m: return src, 0
+              if not m:
+                  return src, 0
               end = find_matching_brace(src, m.end() - 1)
-              if end == -1: return src, 0
+              if end == -1:
+                  return src, 0
               tail = end + 1 + (1 if end + 1 < len(src) and src[end + 1] == ';' else 0)
               return src[:m.start()] + repl.strip() + src[tail:], 1
 
           FORMS = {
-              '\u0621':('\uFE80',None,None,None), '\u0622':('\uFE81','\uFE82',None,None),
-              '\u0623':('\uFE83','\uFE84',None,None), '\u0624':('\uFE85','\uFE86',None,None),
-              '\u0625':('\uFE87','\uFE88',None,None), '\u0626':('\uFE89','\uFE8A','\uFE8B','\uFE8C'),
-              '\u0627':('\uFE8D','\uFE8E',None,None), '\u0628':('\uFE8F','\uFE90','\uFE91','\uFE92'),
-              '\u0629':('\uFE93','\uFE94',None,None), '\u062A':('\uFE95','\uFE96','\uFE97','\uFE98'),
-              '\u062B':('\uFE99','\uFE9A','\uFE9B','\uFE9C'), '\u062C':('\uFE9D','\uFE9E','\uFE9F','\uFEA0'),
-              '\u062D':('\uFEA1','\uFEA2','\uFEA3','\uFEA4'), '\u062E':('\uFEA5','\uFEA6','\uFEA7','\uFEA8'),
-              '\u062F':('\uFEA9','\uFEAA',None,None), '\u0630':('\uFEAB','\uFEAC',None,None),
-              '\u0631':('\uFEAD','\uFEAE',None,None), '\u0632':('\uFEAF','\uFEB0',None,None),
-              '\u0633':('\uFEB1','\uFEB2','\uFEB3','\uFEB4'), '\u0634':('\uFEB5','\uFEB6','\uFEB7','\uFEB8'),
-              '\u0635':('\uFEB9','\uFEBA','\uFEBB','\uFEBC'), '\u0636':('\uFEBD','\uFEBE','\uFEBF','\uFEC0'),
-              '\u0637':('\uFEC1','\uFEC2','\uFEC3','\uFEC4'), '\u0638':('\uFEC5','\uFEC6','\uFEC7','\uFEC8'),
-              '\u0639':('\uFEC9','\uFECA','\uFECB','\uFECC'), '\u063A':('\uFECD','\uFECE','\uFECF','\uFED0'),
-              '\u0641':('\uFED1','\uFED2','\uFED3','\uFED4'), '\u0642':('\uFED5','\uFED6','\uFED7','\uFED8'),
-              '\u0643':('\uFED9','\uFEDA','\uFEDB','\uFEDC'), '\u0644':('\uFEDD','\uFEDE','\uFEDF','\uFEE0'),
-              '\u0645':('\uFEE1','\uFEE2','\uFEE3','\uFEE4'), '\u0646':('\uFEE5','\uFEE6','\uFEE7','\uFEE8'),
-              '\u0647':('\uFEE9','\uFEEA','\uFEEB','\uFEEC'), '\u0648':('\uFEED','\uFEEE',None,None),
-              '\u0649':('\uFEEF','\uFEF0',None,None), '\u064A':('\uFEF1','\uFEF2','\uFEF3','\uFEF4'),
-              '\u067E':('\uFB56','\uFB57','\uFB58','\uFB59'), '\u0686':('\uFB7A','\uFB7B','\uFB7C','\uFB7D'),
-              '\u0695':('\u0695','\u0695',None,None), '\u0698':('\uFB8A','\uFB8B',None,None),
-              '\u06A4':('\uFB6A','\uFB6B','\uFB6C','\uFB6D'), '\u06A9':('\uFB8E','\uFB8F','\uFB90','\uFB91'),
-              '\u06AF':('\uFB92','\uFB93','\uFB94','\uFB95'), '\u06B5':('\u06B5','\u06B5','\u06B5','\u06B5'),
-              '\u06BE':('\uFEE9','\uFEEA','\uFEEB','\uFEEC'), '\u06C6':('\uFBD9','\uFBDA',None,None),
-              '\u06CC':('\uFBFC','\uFBFD','\uFBFE','\uFBFF'), '\u06CE':('\uFBE4','\uFBE5','\uFBE6','\uFBE7'),
-              '\u06D5':('\uFEE9','\uFEEA',None,None),
+              '\u0621': ('\uFE80', None, None, None),
+              '\u0622': ('\uFE81', '\uFE82', None, None),
+              '\u0623': ('\uFE83', '\uFE84', None, None),
+              '\u0624': ('\uFE85', '\uFE86', None, None),
+              '\u0625': ('\uFE87', '\uFE88', None, None),
+              '\u0626': ('\uFE89', '\uFE8A', '\uFE8B', '\uFE8C'),
+              '\u0627': ('\uFE8D', '\uFE8E', None, None),
+              '\u0628': ('\uFE8F', '\uFE90', '\uFE91', '\uFE92'),
+              '\u0629': ('\uFE93', '\uFE94', None, None),
+              '\u062A': ('\uFE95', '\uFE96', '\uFE97', '\uFE98'),
+              '\u062B': ('\uFE99', '\uFE9A', '\uFE9B', '\uFE9C'),
+              '\u062C': ('\uFE9D', '\uFE9E', '\uFE9F', '\uFEA0'),
+              '\u062D': ('\uFEA1', '\uFEA2', '\uFEA3', '\uFEA4'),
+              '\u062E': ('\uFEA5', '\uFEA6', '\uFEA7', '\uFEA8'),
+              '\u062F': ('\uFEA9', '\uFEAA', None, None),
+              '\u0630': ('\uFEAB', '\uFEAC', None, None),
+              '\u0631': ('\uFEAD', '\uFEAE', None, None),
+              '\u0632': ('\uFEAF', '\uFEB0', None, None),
+              '\u0633': ('\uFEB1', '\uFEB2', '\uFEB3', '\uFEB4'),
+              '\u0634': ('\uFEB5', '\uFEB6', '\uFEB7', '\uFEB8'),
+              '\u0635': ('\uFEB9', '\uFEBA', '\uFEBB', '\uFEBC'),
+              '\u0636': ('\uFEBD', '\uFEBE', '\uFEBF', '\uFEC0'),
+              '\u0637': ('\uFEC1', '\uFEC2', '\uFEC3', '\uFEC4'),
+              '\u0638': ('\uFEC5', '\uFEC6', '\uFEC7', '\uFEC8'),
+              '\u0639': ('\uFEC9', '\uFECA', '\uFECB', '\uFECC'),
+              '\u063A': ('\uFECD', '\uFECE', '\uFECF', '\uFED0'),
+              '\u0641': ('\uFED1', '\uFED2', '\uFED3', '\uFED4'),
+              '\u0642': ('\uFED5', '\uFED6', '\uFED7', '\uFED8'),
+              '\u0643': ('\uFED9', '\uFEDA', '\uFEDB', '\uFEDC'),
+              '\u0644': ('\uFEDD', '\uFEDE', '\uFEDF', '\uFEE0'),
+              '\u0645': ('\uFEE1', '\uFEE2', '\uFEE3', '\uFEE4'),
+              '\u0646': ('\uFEE5', '\uFEE6', '\uFEE7', '\uFEE8'),
+              '\u0647': ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'),
+              '\u0648': ('\uFEED', '\uFEEE', None, None),
+              '\u0649': ('\uFEEF', '\uFEF0', None, None),
+              '\u064A': ('\uFEF1', '\uFEF2', '\uFEF3', '\uFEF4'),
+              '\u067E': ('\uFB56', '\uFB57', '\uFB58', '\uFB59'),
+              '\u0686': ('\uFB7A', '\uFB7B', '\uFB7C', '\uFB7D'),
+              '\u0695': ('\u0695', '\u0695', None, None),
+              '\u0698': ('\uFB8A', '\uFB8B', None, None),
+              '\u06A4': ('\uFB6A', '\uFB6B', '\uFB6C', '\uFB6D'),
+              '\u06A9': ('\uFB8E', '\uFB8F', '\uFB90', '\uFB91'),
+              '\u06AF': ('\uFB92', '\uFB93', '\uFB94', '\uFB95'),
+              '\u06B5': ('\u06B5', '\u06B5', '\u06B5', '\u06B5'),
+              '\u06BE': ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'),
+              '\u06C6': ('\uFBD9', '\uFBDA', None, None),
+              '\u06CC': ('\uFBFC', '\uFBFD', '\uFBFE', '\uFBFF'),
+              '\u06CE': ('\uFBE4', '\uFBE5', '\uFBE6', '\uFBE7'),
+              '\u06D5': ('\uFEE9', '\uFEEA', None, None),
           }
-          LAM_ALEF = {'\u0622':('\uFEF5','\uFEF6'),'\u0623':('\uFEF7','\uFEF8'),'\u0625':('\uFEF9','\uFEFA'),'\u0627':('\uFEFB','\uFEFC')}
+          LAM_ALEF = {
+              '\u0622': ('\uFEF5', '\uFEF6'),
+              '\u0623': ('\uFEF7', '\uFEF8'),
+              '\u0625': ('\uFEF9', '\uFEFA'),
+              '\u0627': ('\uFEFB', '\uFEFC'),
+          }
 
           def shape_rtl(text):
               chars, out, prev_left, i = list(text), [], False, 0
@@ -127,7 +171,10 @@ jobs:
                   ch = chars[i]
                   if ch == '\u0644' and i + 1 < len(chars) and chars[i + 1] in LAM_ALEF:
                       iso, fin = LAM_ALEF[chars[i + 1]]
-                      out.append(fin if prev_left else iso); prev_left = False; i += 2; continue
+                      out.append(fin if prev_left else iso)
+                      prev_left = False
+                      i += 2
+                      continue
                   if ch in FORMS:
                       iso, fin, ini, med = FORMS[ch]
                       p_ok = prev_left and fin is not None
@@ -135,7 +182,8 @@ jobs:
                       out.append(med if (p_ok and n_ok and med) else (ini if (n_ok and ini) else (fin if (p_ok and fin) else iso)))
                       prev_left = ini is not None
                   else:
-                      out.append(ch); prev_left = False
+                      out.append(ch)
+                      prev_left = False
                   i += 1
               rev = ''.join(out)[::-1].translate(str.maketrans('()[]', ')(]['))
               return re.sub(r'[A-Za-z0-9_.+/%-]+', lambda m: m.group(0)[::-1], rev)
@@ -147,27 +195,32 @@ jobs:
           def tr(s, b, e, suf=""):
               return f"tr({c_lit(s, True, suf)}, {c_lit(b, True, suf)}, {c_lit(e, False, suf)})"
 
+          # 1. Embed IMG_5339.JPG into ESP/MHLogoData.h
           logo_hdr = "build_work/ENGINE/ESP/MHLogoData.h"
           if os.path.exists("IMG_5339.JPG") and os.path.getsize("IMG_5339.JPG") > 100:
               raw = open("IMG_5339.JPG", "rb").read()
-              with open(logo_hdr, "w") as f:
+              with open(logo_hdr, "w", encoding="utf-8") as f:
                   f.write(f"#pragma once\nstatic const unsigned int mh_logo_jpg_len = {len(raw)};\nstatic const unsigned char mh_logo_jpg[] = {{\n")
                   for i in range(0, len(raw), 16):
                       f.write("    " + ", ".join(f"0x{b:02x}" for b in raw[i:i+16]) + ",\n")
                   f.write("};\n")
           else:
-              open(logo_hdr, "w").write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = {0};\n")
+              with open(logo_hdr, "w", encoding="utf-8") as f:
+                  f.write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = {0};\n")
 
+          # 2. Fix legacy <netinet6/in6.h>
           for r, _, fs in os.walk("build_work/ENGINE"):
               for fn in fs:
-                  if fn.endswith((".h",".hpp",".m",".mm",".c",".cpp")):
+                  if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
                       fp = os.path.join(r, fn)
                       t = open(fp, "r", errors="ignore").read()
-                      if "netinet6/in6.h" in t: open(fp, "w").write(t.replace("netinet6/in6.h", "netinet/in.h"))
+                      if "netinet6/in6.h" in t:
+                          open(fp, "w").write(t.replace("netinet6/in6.h", "netinet/in.h"))
 
+          # 3. Movable IMG_5339.JPG Logo & Auto-Mounted Metal Overlay
           pubgload_path = "build_work/ENGINE/ESP/PubgLoad.mm"
           if os.path.exists(pubgload_path):
-              open(pubgload_path, "w").write(textwrap.dedent("""\
+              open(pubgload_path, "w", encoding="utf-8").write(textwrap.dedent("""\
               #import <UIKit/UIKit.h>
               #import "PubgLoad.h"
               #import "metalbiew.h"
@@ -499,6 +552,11 @@ jobs:
           code = code.replace("namespace Settings", ui_and_metal_esp, 1)
 
           metal_renderer_fn = textwrap.dedent("""\
+          static inline bool IsSafePtr(const void* p) {
+              uintptr_t addr = (uintptr_t)p;
+              return addr > 0x100000000ULL && addr < 0x8000000000ULL && ((addr & 0x3ULL) == 0);
+          }
+
           namespace MHSDK {
               template <typename G>
               auto GetUObjImpl(G& arr, int idx, int) -> decltype(arr.GetByIndex(idx)) {
@@ -548,19 +606,40 @@ jobs:
               }
 
               template <typename PC>
-              auto ProjectImpl(PC* pc, const FVector& w, FVector2D& out, int)
+              auto ProjGSImpl(PC* pc, const FVector& w, FVector2D& out, int)
+                  -> decltype(UGameplayStatics::ProjectWorldToScreen(pc, w, false, &out)) {
+                  return UGameplayStatics::ProjectWorldToScreen(pc, w, false, &out);
+              }
+              template <typename PC>
+              auto ProjGSImpl(PC* pc, const FVector& w, FVector2D& out, long)
+                  -> decltype(UGameplayStatics::ProjectWorldToScreen(pc, w, &out, false)) {
+                  return UGameplayStatics::ProjectWorldToScreen(pc, w, &out, false);
+              }
+              template <typename PC>
+              bool ProjGSImpl(PC*, const FVector&, FVector2D&, ...) {
+                  return false;
+              }
+
+              template <typename PC>
+              auto ProjPCImpl(PC* pc, const FVector& w, FVector2D& out, int)
                   -> decltype(pc->ProjectWorldLocationToScreen(w, false, &out)) {
                   return pc->ProjectWorldLocationToScreen(w, false, &out);
               }
               template <typename PC>
-              auto ProjectImpl(PC* pc, const FVector& w, FVector2D& out, long)
+              auto ProjPCImpl(PC* pc, const FVector& w, FVector2D& out, long)
                   -> decltype(pc->ProjectWorldLocationToScreen(w, &out, false)) {
                   return pc->ProjectWorldLocationToScreen(w, &out, false);
               }
               template <typename PC>
+              bool ProjPCImpl(PC*, const FVector&, FVector2D&, ...) {
+                  return false;
+              }
+
+              template <typename PC>
               bool Project2D(PC* pc, const FVector& w, FVector2D& out) {
                   if (!pc) return false;
-                  return ProjectImpl(pc, w, out, 0);
+                  if (ProjGSImpl(pc, w, out, 0)) return true;
+                  return ProjPCImpl(pc, w, out, 0);
               }
 
               template <typename T>
@@ -590,38 +669,40 @@ jobs:
 
               template <typename P>
               auto ApplyWideCamImpl(P* p, float v, int) -> decltype(p->ThirdPersonCameraComponent->OrthoWidth, void()) {
-                  if (IsValidAddress((kaddr)p->ThirdPersonCameraComponent)) {
+                  if (IsSafePtr(p->ThirdPersonCameraComponent)) {
                       *(float*)((uintptr_t)&p->ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = v;
                   }
               }
               template <typename P>
               void ApplyWideCamImpl(P*, float, long) {}
 
+              template <typename P>
+              auto ActorBoneImpl(P* p, const FName& fn, int) -> decltype(p->GetBonePos(fn, FVector{})) {
+                  return p->GetBonePos(fn, FVector{});
+              }
+              template <typename P>
+              FVector ActorBoneImpl(P*, const FName&, long) {
+                  return FVector{0.f, 0.f, 0.f};
+              }
+
               template <typename M>
-              auto BonePosImpl(M* mesh, const FName& fn, int) -> decltype(mesh->GetSocketLocation(fn)) {
+              auto MeshBoneImpl(M* mesh, const FName& fn, int) -> decltype(mesh->GetSocketLocation(fn)) {
                   return mesh->GetSocketLocation(fn);
               }
               template <typename M>
-              FVector BonePosImpl(M*, const FName&, long) {
+              FVector MeshBoneImpl(M*, const FName&, long) {
                   return FVector{0.f, 0.f, 0.f};
               }
-              template <typename M>
-              FVector GetBonePos(M* mesh, const FName& fn) {
-                  if (!mesh) return FVector{0.f, 0.f, 0.f};
-                  return BonePosImpl(mesh, fn, 0);
-              }
 
-              template <typename C>
-              auto SetRotImpl(C* pc, const FRotator& r, int) -> decltype(pc->SetControlRotation(r), void()) {
-                  pc->SetControlRotation(r);
-              }
-              template <typename C>
-              auto SetRotImpl(C* pc, const FRotator& r, long) -> decltype(pc->ControlRotation = r, void()) {
-                  pc->ControlRotation = r;
-              }
-              template <typename C>
-              void SetRot(C* pc, const FRotator& r) {
-                  if (pc) SetRotImpl(pc, r, 0);
+              template <typename P>
+              FVector GetEnemyBone(P* enemy, const FName& fn) {
+                  if (!enemy) return FVector{0.f, 0.f, 0.f};
+                  FVector pos = ActorBoneImpl(enemy, fn, 0);
+                  if (pos.X != 0.f || pos.Y != 0.f || pos.Z != 0.f) return pos;
+                  if (IsSafePtr(enemy->Mesh)) {
+                      return MeshBoneImpl(enemy->Mesh, fn, 0);
+                  }
+                  return FVector{0.f, 0.f, 0.f};
               }
 
               template <typename P>
@@ -638,18 +719,13 @@ jobs:
               template <typename P>
               void AddPitchImpl(P*, float, long) {}
 
-              template <typename C>
-              auto GetRotImpl(C* pc, int) -> decltype(pc->GetControlRotation()) {
-                  return pc->GetControlRotation();
+              template <typename PC, typename A>
+              auto VisCheckImpl(PC* pc, A* target, int) -> decltype((bool)pc->LineOfSightTo(target, FVector{0.f, 0.f, 0.f}, true)) {
+                  return (bool)pc->LineOfSightTo(target, FVector{0.f, 0.f, 0.f}, true);
               }
-              template <typename C>
-              auto GetRotImpl(C* pc, long) -> decltype(pc->ControlRotation) {
-                  return pc->ControlRotation;
-              }
-              template <typename C>
-              FRotator GetRot(C* pc) {
-                  if (!pc) return FRotator{0.f, 0.f, 0.f};
-                  return GetRotImpl(pc, 0);
+              template <typename PC, typename A>
+              bool VisCheckImpl(PC*, A*, long) {
+                  return true;
               }
 
               template <typename P>
@@ -688,9 +764,9 @@ jobs:
               bool IsDeadImpl(P*, long) { return false; }
 
               template <typename P>
-              auto IsBotImpl(P* p, int) -> decltype((bool)p->bIsAI) { return (bool)p->bIsAI; }
+              auto IsBotImpl(P* p, int) -> decltype((bool)p->bEnsure) { return (bool)p->bEnsure; }
               template <typename P>
-              auto IsBotImpl(P* p, long) -> decltype((bool)p->bEnsure) { return (bool)p->bEnsure; }
+              auto IsBotImpl(P* p, long) -> decltype((bool)p->bIsAI) { return (bool)p->bIsAI; }
               template <typename P>
               bool IsBotImpl(P*, ...) { return false; }
           }
@@ -735,63 +811,20 @@ jobs:
           }
 
           static bool IsValidActorsArray(TArray<AActor*>* arr) {
-              if (!IsValidAddress((kaddr)arr)) return false;
+              if (!IsSafePtr(arr)) return false;
               int n = arr->Num();
-              if (n <= 0 || n > 12000) return false;
+              if (n <= 1 || n > 15000) return false;
               int validCount = 0;
-              int step = std::max(1, n / 12);
+              int step = std::max(1, n / 15);
               for (int i = 0; i < n; i += step) {
-                  if (IsValidAddress((kaddr)(*arr)[i])) validCount++;
+                  AActor* a = (*arr)[i];
+                  if (IsSafePtr(a) && IsSafePtr(*(void**)a)) validCount++;
               }
-              return validCount > 0;
-          }
-
-          static UWorld* FindSafeUWorld() {
-              if (IsValidAddress((kaddr)GEWorld) && IsValidAddress((kaddr)GEWorld->PersistentLevel)) {
-                  return GEWorld;
-              }
-              if (!UObject::GUObjectArray) return nullptr;
-              auto &gobjects = UObject::GUObjectArray->ObjObjects;
-              int total = gobjects.Num();
-              if (total <= 1000 || total > 600000) return nullptr;
-
-              UClass *worldClass = UWorld::StaticClass();
-              if (worldClass) {
-                  for (int i = total - 1; i >= 0; i--) {
-                      UObject *obj = MHSDK::GetUObj(gobjects, i);
-                      if (!IsValidAddress((kaddr)obj)) continue;
-                      if (obj->IsA(worldClass)) {
-                          UWorld *w = (UWorld *)obj;
-                          if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {
-                              GEWorld = w;
-                              return w;
-                          }
-                      }
-                  }
-              }
-
-              UClass *engClass = UEngine::StaticClass();
-              if (engClass) {
-                  for (int i = total - 1; i >= 0; i--) {
-                      UObject *obj = MHSDK::GetUObj(gobjects, i);
-                      if (!IsValidAddress((kaddr)obj)) continue;
-                      if (obj->IsA(engClass)) {
-                          UEngine *ge = (UEngine *)obj;
-                          if (IsValidAddress((kaddr)ge->GameViewport) && IsValidAddress((kaddr)ge->GameViewport->World)) {
-                              UWorld *w = ge->GameViewport->World;
-                              if (IsValidAddress((kaddr)w->PersistentLevel)) {
-                                  GEWorld = w;
-                                  return w;
-                              }
-                          }
-                      }
-                  }
-              }
-              return nullptr;
+              return validCount >= 2;
           }
 
           static TArray<AActor*>* FindSafeActors(ULevel* level) {
-              if (!IsValidAddress((kaddr)level)) return nullptr;
+              if (!IsSafePtr(level)) return nullptr;
               auto *arr = MHSDK::GetActors(level);
               if (IsValidActorsArray(arr)) {
                   return arr;
@@ -801,6 +834,51 @@ jobs:
                   auto *cand = (TArray<AActor*>*)((uintptr_t)level + off);
                   if (IsValidActorsArray(cand)) {
                       return cand;
+                  }
+              }
+              return nullptr;
+          }
+
+          static UWorld* FindSafeUWorld() {
+              static UWorld* s_World = nullptr;
+              if (IsSafePtr(s_World) && IsSafePtr(s_World->PersistentLevel) && FindSafeActors(s_World->PersistentLevel)) {
+                  return s_World;
+              }
+              if (!UObject::GUObjectArray) return nullptr;
+              auto &gobjects = UObject::GUObjectArray->ObjObjects;
+              int total = gobjects.Num();
+              if (total <= 1000 || total > 600000) return nullptr;
+
+              UClass *engClass = UEngine::StaticClass();
+              if (engClass) {
+                  for (int i = 0; i < total; i++) {
+                      UObject *obj = MHSDK::GetUObj(gobjects, i);
+                      if (!IsSafePtr(obj)) continue;
+                      if (obj->IsA(engClass)) {
+                          UEngine *ge = (UEngine *)obj;
+                          if (IsSafePtr(ge->GameViewport) && IsSafePtr(ge->GameViewport->World)) {
+                              UWorld *w = ge->GameViewport->World;
+                              if (IsSafePtr(w->PersistentLevel) && FindSafeActors(w->PersistentLevel)) {
+                                  s_World = w;
+                                  return w;
+                              }
+                          }
+                      }
+                  }
+              }
+
+              UClass *worldClass = UWorld::StaticClass();
+              if (worldClass) {
+                  for (int i = total - 1; i >= 0; i--) {
+                      UObject *obj = MHSDK::GetUObj(gobjects, i);
+                      if (!IsSafePtr(obj)) continue;
+                      if (obj->IsA(worldClass)) {
+                          UWorld *w = (UWorld *)obj;
+                          if (IsSafePtr(w->PersistentLevel) && IsSafePtr(w->OwningGameInstance) && FindSafeActors(w->PersistentLevel)) {
+                              s_World = w;
+                              return w;
+                          }
+                      }
                   }
               }
               return nullptr;
@@ -823,10 +901,10 @@ jobs:
 
               static UWorld *cachedWorld = nullptr;
               static int frameTick = 0;
-              if ((frameTick++ % 30) == 0 || !IsValidAddress((kaddr)cachedWorld) || !IsValidAddress((kaddr)cachedWorld->PersistentLevel)) {
+              if ((frameTick++ % 30) == 0 || !IsSafePtr(cachedWorld) || !IsSafePtr(cachedWorld->PersistentLevel)) {
                   cachedWorld = FindSafeUWorld();
               }
-              if (!IsValidAddress((kaddr)cachedWorld)) return;
+              if (!IsSafePtr(cachedWorld)) return;
 
               auto level = cachedWorld->PersistentLevel;
               auto *actorsArr = FindSafeActors(level);
@@ -840,22 +918,23 @@ jobs:
               ASTExtraPlayerCharacter *localChar = nullptr;
 
               auto gameInst = cachedWorld->OwningGameInstance;
-              if (IsValidAddress((kaddr)gameInst) && gameInst->LocalPlayers.Num() > 0) {
+              if (IsSafePtr(gameInst) && gameInst->LocalPlayers.Num() > 0) {
                   auto lp = gameInst->LocalPlayers[0];
-                  if (IsValidAddress((kaddr)lp) && IsValidAddress((kaddr)lp->PlayerController)) {
+                  if (IsSafePtr(lp) && IsSafePtr(lp->PlayerController)) {
                       pc = (ASTExtraPlayerController*)lp->PlayerController;
                   }
               }
-              if (!IsValidAddress((kaddr)pc) && IsValidAddress((kaddr)cachedWorld->NetDriver) && IsValidAddress((kaddr)cachedWorld->NetDriver->ServerConnection)) {
+              if (!IsSafePtr(pc) && IsSafePtr(cachedWorld->NetDriver) && IsSafePtr(cachedWorld->NetDriver->ServerConnection)) {
                   pc = (ASTExtraPlayerController*)cachedWorld->NetDriver->ServerConnection->PlayerController;
               }
-              if (!IsValidAddress((kaddr)pc)) return;
+              if (!IsSafePtr(pc)) return;
 
               for (int i = 0; i < actorCount; i++) {
                   AActor *actor = (*actorsArr)[i];
-                  if (!IsValidAddress((kaddr)actor) || !actor->IsA(playerCls)) continue;
+                  if (!IsSafePtr(actor) || !IsSafePtr(*(void**)actor)) continue;
+                  if (!actor->IsA(playerCls)) continue;
                   auto *p = (ASTExtraPlayerCharacter *)actor;
-                  if ((IsValidAddress((kaddr)pc->AcknowledgedPawn) && p == (ASTExtraPlayerCharacter *)pc->AcknowledgedPawn) || p->PlayerKey == pc->PlayerKey) {
+                  if ((IsSafePtr(pc->AcknowledgedPawn) && p == (ASTExtraPlayerCharacter *)pc->AcknowledgedPawn) || p->PlayerKey == pc->PlayerKey) {
                       localChar = p;
                       break;
                   }
@@ -875,9 +954,9 @@ jobs:
               if (!ESPPlayer && !preferences.Config.SilentAim.AimBot) return;
 
               FVector myLoc{0.f, 0.f, 0.f};
-              if (localChar && IsValidAddress((kaddr)localChar->RootComponent)) {
+              if (localChar && IsSafePtr(localChar->RootComponent)) {
                   myLoc = localChar->RootComponent->K2_GetComponentLocation();
-              } else if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+              } else if (IsSafePtr(pc->PlayerCameraManager)) {
                   myLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
               }
 
@@ -890,7 +969,7 @@ jobs:
 
               for (int i = 0; i < actorCount; i++) {
                   AActor *actor = (*actorsArr)[i];
-                  if (!IsValidAddress((kaddr)actor)) continue;
+                  if (!IsSafePtr(actor) || !IsSafePtr(*(void**)actor)) continue;
                   if (!actor->IsA(playerCls)) continue;
 
                   auto *enemy = (ASTExtraPlayerCharacter *)actor;
@@ -903,7 +982,7 @@ jobs:
                   bool isBot = MHSDK::IsBotImpl(enemy, 0);
                   if (isBot && Config.ESPMenu.HideBot) continue;
 
-                  if (!IsValidAddress((kaddr)enemy->RootComponent)) continue;
+                  if (!IsSafePtr(enemy->RootComponent)) continue;
                   FVector rootLoc = enemy->RootComponent->K2_GetComponentLocation();
 
                   float dx = rootLoc.X - myLoc.X;
@@ -917,8 +996,8 @@ jobs:
 
                   FVector headWorld{rootLoc.X, rootLoc.Y, rootLoc.Z + 82.0f};
                   FVector footWorld{rootLoc.X, rootLoc.Y, rootLoc.Z - 85.0f};
-                  if (g_BonesReady && g_BoneFNames[B_HEAD].ComparisonIndex != 0 && IsValidAddress((kaddr)enemy->Mesh)) {
-                      FVector hBone = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[B_HEAD]);
+                  if (g_BonesReady && g_BoneFNames[B_HEAD].ComparisonIndex != 0) {
+                      FVector hBone = MHSDK::GetEnemyBone(enemy, g_BoneFNames[B_HEAD]);
                       if (hBone.X != 0.f || hBone.Y != 0.f) {
                           headWorld = {hBone.X, hBone.Y, hBone.Z + 14.0f};
                       }
@@ -930,11 +1009,13 @@ jobs:
 
                   float hpVal = MHSDK::GetHealthImpl(enemy, 0);
                   float hpMax = MHSDK::GetHealthMaxImpl(enemy, 0);
+                  bool isVis = MHSDK::VisCheckImpl(pc, enemy, 0);
 
                   if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {
                       bool skipAim = false;
                       if (preferences.Config.SilentAim.IgnoreBot && isBot) skipAim = true;
                       if (preferences.Config.SilentAim.IgnoreKnocked && hpVal <= 0.0f) skipAim = true;
+                      if (preferences.Config.SilentAim.VisCheck && !isVis) skipAim = true;
                       if (!skipAim) {
                           FVector aimWorld = headWorld;
                           if (Istargets == 1) aimWorld.Z -= 14.0f;
@@ -956,7 +1037,7 @@ jobs:
                   if (!ESPPlayer) continue;
 
                   if (Config.ESPMenu.Alert && (!headOnScreen || head2D.X < 0 || head2D.X > disp.x || head2D.Y < 0 || head2D.Y > disp.y)) {
-                      if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+                      if (IsSafePtr(pc->PlayerCameraManager)) {
                           float yawRad = pc->PlayerCameraManager->CameraCache.POV.Rotation.Yaw * (3.14159265f / 180.0f);
                           float ang = std::atan2(dy, dx) - yawRad;
                           float rad = 115.0f;
@@ -970,14 +1051,14 @@ jobs:
 
                   if (!headOnScreen || !footOnScreen) continue;
 
-                  float boxH = std::max(16.0f, foot2D.Y - head2D.Y);
+                  float boxH = std::max(16.0f, std::fabs(foot2D.Y - head2D.Y));
                   float boxW = boxH * 0.52f;
                   float x1 = head2D.X - boxW * 0.5f;
                   float y1 = head2D.Y;
                   float x2 = head2D.X + boxW * 0.5f;
-                  float y2 = foot2D.Y;
+                  float y2 = y1 + boxH;
 
-                  ImU32 mainCol = isBot ? IM_COL32(255, 255, 255, 245) : IM_COL32(0, 228, 255, 255);
+                  ImU32 mainCol = isBot ? IM_COL32(255, 255, 255, 245) : (isVis ? IM_COL32(45, 245, 130, 255) : IM_COL32(0, 228, 255, 255));
                   ImU32 accentGold = IM_COL32(245, 183, 0, 255);
 
                   if (Config.ESPMenu.Line) {
@@ -998,11 +1079,11 @@ jobs:
                       bg->AddRectFilled(ImVec2(barX - 2.0f, y2 - boxH * hpFrac), ImVec2(barX + 1.0f, y2), hpCol);
                   }
 
-                  if (Config.ESPMenu.Skeleton && g_BonesReady && IsValidAddress((kaddr)enemy->Mesh)) {
+                  if (Config.ESPMenu.Skeleton && g_BonesReady) {
                       auto drawBoneSeg = [&](MHBoneIdx b1, MHBoneIdx b2) {
                           if (g_BoneFNames[b1].ComparisonIndex == 0 || g_BoneFNames[b2].ComparisonIndex == 0) return;
-                          FVector w1 = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[b1]);
-                          FVector w2 = MHSDK::GetBonePos(enemy->Mesh, g_BoneFNames[b2]);
+                          FVector w1 = MHSDK::GetEnemyBone(enemy, g_BoneFNames[b1]);
+                          FVector w2 = MHSDK::GetEnemyBone(enemy, g_BoneFNames[b2]);
                           FVector2D s1, s2;
                           if (MHSDK::Project2D(pc, w1, s1) && MHSDK::Project2D(pc, w2, s2)) {
                               bg->AddLine(ImVec2(s1.X, s1.Y), ImVec2(s2.X, s2.Y), accentGold, 1.4f);
@@ -1061,7 +1142,8 @@ jobs:
                   bg->AddText(ImVec2(bx + 12.0f, 16.0f), enemyCount > 0 ? IM_COL32(255, 85, 85, 255) : IM_COL32(60, 235, 130, 255), cntBuf);
               }
 
-              if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+              // Humanized Input-Based Aimbot (Low Ban Risk)
+              if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsSafePtr(pc->PlayerCameraManager)) {
                   bool shouldAim = false;
                   bool isFiring = MHSDK::IsFiringImpl(localChar, 0);
                   bool isADS    = MHSDK::IsADSImpl(localChar, 0);
@@ -1072,6 +1154,7 @@ jobs:
 
                   if (shouldAim) {
                       FVector camLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
+                      FRotator camRot = pc->PlayerCameraManager->CameraCache.POV.Rotation;
                       FVector delta{bestAimPos.X - camLoc.X, bestAimPos.Y - camLoc.Y, bestAimPos.Z - camLoc.Z};
                       float hyp = std::sqrt(delta.X * delta.X + delta.Y * delta.Y);
                       float targetPitch = -std::atan2(delta.Z, hyp) * (180.0f / 3.14159265f);
@@ -1080,17 +1163,13 @@ jobs:
                           targetPitch -= IsAimBotRecc * 0.45f;
                       }
 
-                      FRotator curRot = MHSDK::GetRot(pc);
-                      float smooth = std::max(1.5f, AimBotSpeed);
-                      float diffYaw = targetYaw - curRot.Yaw;
+                      float diffYaw = targetYaw - camRot.Yaw;
                       while (diffYaw > 180.0f) diffYaw -= 360.0f;
                       while (diffYaw < -180.0f) diffYaw += 360.0f;
-                      float diffPitch = targetPitch - curRot.Pitch;
+                      float diffPitch = targetPitch - camRot.Pitch;
+                      diffPitch = std::clamp(diffPitch, -75.0f, 75.0f);
 
-                      FRotator newRot = curRot;
-                      newRot.Yaw   += diffYaw / smooth;
-                      newRot.Pitch += diffPitch / smooth;
-                      MHSDK::SetRot(pc, newRot);
+                      float smooth = std::max(2.0f, AimBotSpeed);
                       MHSDK::AddYawImpl(localChar, diffYaw / smooth, 0);
                       MHSDK::AddPitchImpl(localChar, diffPitch / smooth, 0);
                   }
@@ -1115,7 +1194,7 @@ jobs:
 
           code = code.replace(
               'ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
-              'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
+              'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    preferences.Config.SilentAim.VisCheck = configManager::readBoolean(config, "SilentAim", "VisCheck", true);\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
               1
           )
 
@@ -1239,7 +1318,7 @@ jobs:
                       ImGui::Spacing();
                       ImGui::Separator();
                       ImGui::Spacing();
-                      ImGui::TextColored(cyanCol, "%s", {tr("زمان: کوردی سۆرانی", "زمان: کوردی بادینی", "Language: English")});
+                      ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr("پاراستنی دژە-باند: چالاکە", "پاراستنا دژی-باندی: کارایە", "Anti-Ban Safe Mode: Active")});
                   }}
                   ImGui::EndChild();
 
@@ -1321,9 +1400,11 @@ jobs:
                       if (MHToggle({tr("چالاککردنی ئایمبۆت", "کاراکرنا ئایمبۆتی", "Enable Aimbot", "##a_on")}, &preferences.Config.SilentAim.AimBot)) {{
                           configManager::putBoolean(config, "SilentAim", "AimBot", preferences.Config.SilentAim.AimBot);
                       }}
-                      ImGui::Spacing();
                       if (MHToggle({tr("پیشاندانی بازنەی FOV", "نیشادانا بازنێ FOV", "Show FOV Circle", "##a_fov")}, &ShowFov)) {{
                           configManager::putBoolean(config, "SilentAim", "ShowFov", ShowFov);
+                      }}
+                      if (MHToggle({tr("بینینی دوژمن (سەلامەت)", "دیتنا دوژمنی (سەلامەت)", "VisCheck (Anti-Ban)", "##a_vis")}, &preferences.Config.SilentAim.VisCheck)) {{
+                          configManager::putBoolean(config, "SilentAim", "VisCheck", preferences.Config.SilentAim.VisCheck);
                       }}
                       if (MHToggle({tr("پشتگوێخستنی نۆک", "نەگرتنا نۆکان", "Ignore Knocked", "##a_knk")}, &preferences.Config.SilentAim.IgnoreKnocked)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreKnocked", preferences.Config.SilentAim.IgnoreKnocked);
@@ -1373,8 +1454,8 @@ jobs:
                               case 0: AimBotSpeed = 15.0f; break;
                               case 1: AimBotSpeed = 10.0f; break;
                               case 2: AimBotSpeed = 7.0f; break;
-                              case 3: AimBotSpeed = 3.0f; break;
-                              case 4: AimBotSpeed = 2.0f; break;
+                              case 3: AimBotSpeed = 3.5f; break;
+                              case 4: AimBotSpeed = 2.2f; break;
                           }}
                           configManager::putInteger(config, "SilentAim", "SmoothIndex", smoothIndex);
                           configManager::putFloat(config, "SilentAim", "Smooth", AimBotSpeed);
@@ -1411,10 +1492,10 @@ jobs:
 
                   ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
                   {{
-                      MHCardHeader({tr("ڕێکخستنی گشتی", "ڕێکخستنا گشتی", "GENERAL")}, cyanCol);
-                      ImGui::TextColored(goldCol, "MAMAHALA VIP");
+                      MHCardHeader({tr("پاراستن و ڕێکخستن", "پاراستن و ڕێکخستن", "ANTI-BAN & SAVE")}, cyanCol);
+                      ImGui::TextColored(goldCol, "MAMAHALA VIP 4.7 TW");
                       ImGui::Spacing();
-                      ImGui::TextWrapped("%s", {tr("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن.", "All settings auto-save to MAMAHALA.ini.")});
+                      ImGui::TextWrapped("%s", {tr("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن. بۆ کەمکردنەوەی باند خێرایی SAFE یان SLOW بەکاربهێنە.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن. بۆ کێمکرنا باندی لەزاتیا SAFE یان SLOW بکاربینە.", "All settings auto-save to MAMAHALA.ini. Use SAFE or SLOW speed for minimal ban risk.")});
                   }}
                   ImGui::EndChild();
               }}
