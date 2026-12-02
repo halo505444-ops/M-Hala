@@ -381,7 +381,7 @@ jobs:
           mm_path = "build_work/ENGINE/metalbiew.mm"
           code = open(mm_path, "r", errors="ignore").read().replace("\r\n", "\n")
 
-          # 4. C++ Headers, Zero-Syscall Pointer Guard & SFINAE Memory Speed/Fly Helpers
+          # 4. C++ Headers, Zero-Syscall Pointer Guard & Type-Deduced Memory Speed/Fly Helpers
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
@@ -458,12 +458,25 @@ jobs:
               template <typename P>
               bool IsJumpingImpl(P*, long) { return false; }
 
+              template <typename E>
+              auto EnumCastImpl(E cur, uint8_t v, int) -> decltype(static_cast<decltype(cur.GetValue())>(v)) {
+                  return static_cast<decltype(cur.GetValue())>(v);
+              }
+              template <typename E>
+              auto EnumCastImpl(E, uint8_t v, long) -> E {
+                  return static_cast<E>(v);
+              }
+
               template <typename M>
-              auto SetMoveModeImpl(M* cm, uint8_t m, int) -> decltype(cm->SetMovementMode((EMovementMode)m, 0), void()) {
-                  cm->SetMovementMode((EMovementMode)m, 0);
+              auto SetMoveModeImpl(M* cm, uint8_t m, int) -> decltype(cm->SetMovementMode(EnumCastImpl(cm->MovementMode, m, 0), 0), void()) {
+                  cm->SetMovementMode(EnumCastImpl(cm->MovementMode, m, 0), 0);
               }
               template <typename M>
-              void SetMoveModeImpl(M*, uint8_t, long) {}
+              auto SetMoveModeImpl(M* cm, uint8_t m, long) -> decltype(cm->MovementMode = EnumCastImpl(cm->MovementMode, m, 0), void()) {
+                  cm->MovementMode = EnumCastImpl(cm->MovementMode, m, 0);
+              }
+              template <typename M>
+              void SetMoveModeImpl(M*, uint8_t, ...) {}
 
               template <typename P>
               auto GetMoveCompImpl(P* p, int) -> decltype(p->CharacterMovement) {
@@ -788,7 +801,7 @@ jobs:
               1
           )
 
-          # 9. MAMAHALA VIP Dashboard Menu (with Memory Speed, Fly, Safe No-Recoil & Stealth Anti-Ban)
+          # 9. MAMAHALA VIP Dashboard Menu
           menu_code = f"""if (MenDeal == true)
           {{
               ApplyMAMAHALATheme();
@@ -1587,7 +1600,6 @@ jobs:
                           snap.radarAng = std::atan2(dy, dx) - yawRad;
                       }
 
-                      // Capsule-anchored Head & Foot points prevent bone mixing / stretching
                       FVector Head{rl.X, rl.Y, rl.Z + 82.0f};
                       FVector Foot{rl.X, rl.Y, rl.Z - 85.0f};
                       if (IsSafePtr(Player->Mesh)) {
@@ -1606,7 +1618,6 @@ jobs:
                           ImVec2 curHead(HeadSc.X * scaleX, HeadSc.Y * scaleY);
                           ImVec2 curRoot(FootSc.X * scaleX, FootSc.Y * scaleY);
 
-                          // 2D Temporal Smoothing eliminates micro-jitter
                           if (meta.hasPrev2D &&
                               std::hypot(curHead.x - meta.prevHead.x, curHead.y - meta.prevHead.y) < 110.0f) {
                               curHead.x = curHead.x * 0.68f + meta.prevHead.x * 0.32f;
