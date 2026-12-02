@@ -54,12 +54,11 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Patch Crash-Free MAMAHALA Menu & Movable IMG_5339 Logo
+      - name: Patch MAMAHALA Bilingual Fonts, Movable Logo & Option 2 Metal ESP
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
 
-          # --- Brace-aware helper to prevent unmatched braces or swallowed code ---
           def find_matching_brace(src, open_pos):
               depth = 0
               i = open_pos
@@ -113,7 +112,7 @@ jobs:
                   tail_pos += 1
               return src[:m.start()] + replacement.strip() + src[tail_pos:], 1
 
-          # --- Kurdish (Sorani & Badini) RTL Shaper for ImGui ---
+          # --- Kurdish (Sorani & Badini) RTL Shaper with Full Ligatures (ڵ، ڕ، ێ، ۆ، گ، ک، پ، چ، ژ، ڤ) ---
           FORMS = {
               '\u0621': ('\uFE80', None, None, None),
               '\u0622': ('\uFE81', '\uFE82', None, None),
@@ -158,7 +157,7 @@ jobs:
               '\u06A4': ('\uFB6A', '\uFB6B', '\uFB6C', '\uFB6D'),
               '\u06A9': ('\uFB8E', '\uFB8F', '\uFB90', '\uFB91'),
               '\u06AF': ('\uFB92', '\uFB93', '\uFB94', '\uFB95'),
-              '\u06B5': ('\u06B5', '\u06B5', None, None),
+              '\u06B5': ('\u06B5', '\u06B5', '\u06B5', '\u06B5'),
               '\u06BE': ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'),
               '\u06C6': ('\uFBD9', '\uFBDA', None, None),
               '\u06CC': ('\uFBFC', '\uFBFD', '\uFBFE', '\uFBFF'),
@@ -244,9 +243,8 @@ jobs:
           else:
               with open(logo_hdr, "w", encoding="utf-8") as f:
                   f.write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = { 0 };\n")
-              print("WARNING: IMG_5339.JPG missing; fallback MH text icon will be used.")
 
-          # 2. Fix any legacy <netinet6/in6.h> direct includes
+          # 2. Fix legacy <netinet6/in6.h> direct includes
           for root, _, files in os.walk("build_work/ENGINE"):
               for fn in files:
                   if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
@@ -321,6 +319,18 @@ jobs:
                           [self initTapGes];
                       });
                       return;
+                  }
+
+                  if (!self.vna) {
+                      self.vna = [[metalbiew alloc] init];
+                      self.vna.view.frame = win.bounds;
+                      self.vna.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                      self.vna.view.userInteractionEnabled = NO;
+                      if (win.rootViewController && win.rootViewController.view) {
+                          [win.rootViewController.view addSubview:self.vna.view];
+                      } else {
+                          [win addSubview:self.vna.view];
+                      }
                   }
 
                   CGFloat size = 50.0f;
@@ -412,41 +422,27 @@ jobs:
               """)
               with open(pubgload_path, "w", encoding="utf-8") as f:
                   f.write(new_pubgload)
-              print("Updated PubgLoad.mm with movable IMG_5339.JPG logo button!")
-
-          # 4. Detect embedded Tahoma font array name from ESP/tahoma.h
-          tahoma_path = "build_work/ENGINE/ESP/tahoma.h"
-          tahoma_var = None
-          tahoma_compressed = False
-          if os.path.exists(tahoma_path):
-              with open(tahoma_path, "r", encoding="utf-8", errors="ignore") as tf:
-                  head = tf.read(4096)
-              m_char = re.search(r"(?:unsigned\s+char|uint8_t)\s+(\w+)\s*\[", head)
-              m_int = re.search(r"(?:unsigned\s+int|uint32_t)\s+(\w+)\s*\[", head)
-              if m_char:
-                  tahoma_var = m_char.group(1)
-                  tahoma_compressed = False
-              elif m_int:
-                  tahoma_var = m_int.group(1)
-                  tahoma_compressed = True
-          print(f"Detected tahoma.h var={tahoma_var}, compressed={tahoma_compressed}")
+              print("Updated PubgLoad.mm with auto-mounted Metal overlay & movable IMG_5339.JPG logo!")
 
           mm_path = "build_work/ENGINE/metalbiew.mm"
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
               code = f.read().replace("\r\n", "\n")
 
-          # 5. Add standard C++ headers
+          # 4. Add standard C++ headers
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
+          #include <cmath>
+          #include <cstdio>
           #include <limits>
           #include <mutex>
+          #include <type_traits>
           #include <unordered_set>
           #include <vector>
           """)
           code = extra_headers + code
 
-          # 6. Safe Get_module_base() & Neutralize isJailbroken()
+          # 5. Safe Get_module_base() & Neutralize isJailbroken()
           new_get_base = textwrap.dedent("""\
           static uintptr_t Get_module_base() {
               uint32_t count = _dyld_image_count();
@@ -459,63 +455,52 @@ jobs:
               return (uintptr_t)_dyld_get_image_vmaddr_slide(0);
           }
           """)
-          code, c_base = replace_func_by_pattern(
-              code,
-              r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{",
-              new_get_base
-          )
-          print(f"Patched Get_module_base(): {c_base}")
+          code, _ = replace_func_by_pattern(code, r"static\s+uintptr_t\s+Get_module_base\s*\(\s*\)\s*\{", new_get_base)
 
-          code, c_jb = replace_func_by_pattern(
+          code, _ = replace_func_by_pattern(
               code,
               r"(?:static\s+)?(?:bool|BOOL)\s+isJailbroken\s*\(\s*\)\s*\{",
               "static bool isJailbroken() { return false; }"
           )
-          print(f"Neutralized isJailbroken(): {c_jb}")
 
-          # 7. Safe Kurdish/Arabic Font Loader (with guaranteed fallback)
-          if tahoma_var:
-              if tahoma_compressed:
-                  tahoma_load = f"loadedFont = io.Fonts->AddFontFromMemoryCompressedTTF({tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
-              else:
-                  tahoma_load = f"loadedFont = io.Fonts->AddFontFromMemoryTTF((void*){tahoma_var}, (int)sizeof({tahoma_var}), 15.5f, &font_cfg, kurdish_ranges);"
-          else:
-              tahoma_load = "// Using system GeezaPro font"
-
-          new_font_block = textwrap.dedent(f"""\
-              static const ImWchar kurdish_ranges[] = {{
-                  0x0020, 0x00FF,
+          # 6. MERGED BILINGUAL FONT LOADER: AvenirNext (English + Numbers) + GeezaPro (Kurdish/Arabic)
+          new_font_block = textwrap.dedent("""\
+              static const ImWchar kurdish_ranges[] = {
                   0x0600, 0x06FF,
                   0x0750, 0x077F,
                   0xFB50, 0xFDFF,
                   0xFE70, 0xFEFF,
                   0,
-              }};
+              };
               ImFontConfig font_cfg;
               font_cfg.FontDataOwnedByAtlas = false;
               io.ConfigWindowsMoveFromTitleBarOnly = false;
-              ImFont *loadedFont = nullptr;
-              NSString *arabicFont = @"/System/Library/Fonts/Core/GeezaPro.ttc";
-              if ([[NSFileManager defaultManager] fileExistsAtPath:arabicFont]) {{
-                  loadedFont = io.Fonts->AddFontFromFileTTF(arabicFont.UTF8String, 15.5f, &font_cfg, kurdish_ranges);
-              }}
-              if (!loadedFont) {{
-                  {tahoma_load}
-              }}
-              if (!loadedFont) {{
+
+              NSString *latinFont = @"/System/Library/Fonts/Core/AvenirNext.ttc";
+              if ([[NSFileManager defaultManager] fileExistsAtPath:latinFont]) {
+                  io.Fonts->AddFontFromFileTTF(latinFont.UTF8String, 15.5f, &font_cfg, io.Fonts->GetGlyphRangesDefault());
+              } else {
                   io.Fonts->AddFontDefault();
-              }}
+              }
+
+              ImFontConfig ar_cfg;
+              ar_cfg.FontDataOwnedByAtlas = false;
+              ar_cfg.MergeMode = true;
+              ar_cfg.GlyphOffset = ImVec2(0.0f, 1.0f);
+              NSString *arabicFont = @"/System/Library/Fonts/Core/GeezaPro.ttc";
+              if ([[NSFileManager defaultManager] fileExistsAtPath:arabicFont]) {
+                  io.Fonts->AddFontFromFileTTF(arabicFont.UTF8String, 16.5f, &ar_cfg, kurdish_ranges);
+              }
           """)
           m_font = re.search(r"ImFontConfig\s+font_cfg;[\s\S]{0,1200}?ImGui::MergeIconsWithLatestFont\s*\([^\)]*\)\s*;", code)
           if m_font:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
-              print("Patched Kurdish font loader: 1")
-          else:
-              print("WARNING: Font loader pattern not matched; keeping original.")
+              print("Patched Bilingual Merged Font Loader (AvenirNext + GeezaPro): 1")
 
-          # 8. Inject Language Helper, Theme Applier & Custom Toggle Switch
-          ui_helpers = textwrap.dedent("""\
+          # 7. Inject Language Helper, Theme Applier, Custom Toggles & OPTION 2 HYBRID METAL ESP ENGINE
+          ui_and_metal_esp = textwrap.dedent("""\
           static int MenuLang = 0; // 0 = Kurdish Sorani (Default), 1 = Kurdish Badini, 2 = English
+          static bool g_SDKReady = false;
 
           static inline const char* Tr(const char* sorani, const char* badini, const char* english) {
               if (MenuLang == 0) return sorani;
@@ -605,7 +590,317 @@ jobs:
           }
 
           namespace Settings""")
-          code = code.replace("namespace Settings", ui_helpers, 1)
+          code = code.replace("namespace Settings", ui_and_metal_esp, 1)
+
+          # 8. Inject Option 2 Hybrid Metal ESP + Aimbot + iPad View renderer right before ImGui::NewFrame()
+          metal_renderer_fn = textwrap.dedent("""\
+          static UWorld* FindSafeUWorld() {
+              if (!g_SDKReady || !UObject::GUObjectArray) return nullptr;
+              auto &gobjects = UObject::GUObjectArray->ObjObjects;
+              int total = gobjects.Num();
+              if (total <= 1000 || total > 600000) return nullptr;
+              UClass *worldClass = UWorld::StaticClass();
+              if (!worldClass) return nullptr;
+              for (int i = total - 1; i >= 0; i--) {
+                  auto obj = gobjects.GetByIndex(i);
+                  if (!IsValidAddress((kaddr)obj)) continue;
+                  if (obj->IsA(worldClass)) {
+                      UWorld *w = (UWorld *)obj;
+                      if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {
+                          return w;
+                      }
+                  }
+              }
+              return nullptr;
+          }
+
+          static void RenderOption2MetalESP() {
+              ImDrawList* bg = ImGui::GetBackgroundDrawList();
+              if (!bg) return;
+
+              ImVec2 disp = ImGui::GetIO().DisplaySize;
+              if (disp.x <= 10.0f || disp.y <= 10.0f) return;
+              ImVec2 center(disp.x * 0.5f, disp.y * 0.5f);
+
+              // Draw Aimbot FOV Circle if enabled
+              if (ShowFov && preferences.Config.SilentAim.AimBot) {
+                  bg->AddCircle(center, preferences.Config.SilentAim.Fov, IM_COL32(245, 183, 0, 190), 64, 1.4f);
+              }
+
+              if (!g_SDKReady) return;
+              if (!ESPPlayer && !preferences.Config.SilentAim.AimBot && !WideView) return;
+
+              static UWorld *cachedWorld = nullptr;
+              static int frameTick = 0;
+              if ((frameTick++ % 45) == 0 || !IsValidAddress((kaddr)cachedWorld)) {
+                  cachedWorld = FindSafeUWorld();
+              }
+              if (!IsValidAddress((kaddr)cachedWorld)) return;
+
+              auto gameInst = cachedWorld->OwningGameInstance;
+              if (!IsValidAddress((kaddr)gameInst)) return;
+              auto &localPlayers = gameInst->LocalPlayers;
+              if (localPlayers.Num() <= 0) return;
+              auto lp = localPlayers[0];
+              if (!IsValidAddress((kaddr)lp)) return;
+              auto pc = lp->PlayerController;
+              if (!IsValidAddress((kaddr)pc)) return;
+
+              g_PlayerController = pc;
+              auto myPawn = pc->AcknowledgedPawn;
+              ASTExtraPlayerCharacter *localChar = nullptr;
+              if (IsValidAddress((kaddr)myPawn) && myPawn->IsA(ASTExtraPlayerCharacter::StaticClass())) {
+                  localChar = (ASTExtraPlayerCharacter *)myPawn;
+                  g_LocalPlayer = localChar;
+              }
+
+              // iPad View (WideView)
+              static bool prevWide = false;
+              if (WideView) {
+                  pc->FOV((float)WideValue);
+                  prevWide = true;
+              } else if (prevWide) {
+                  pc->FOV(80.0f);
+                  prevWide = false;
+              }
+
+              auto level = cachedWorld->PersistentLevel;
+              if (!IsValidAddress((kaddr)level)) return;
+
+              FVector myLoc{0.f, 0.f, 0.f};
+              if (localChar && IsValidAddress((kaddr)localChar->RootComponent)) {
+                  myLoc = localChar->RootComponent->K2_GetComponentLocation();
+              } else if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+                  myLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
+              }
+
+              int myTeam = localChar ? localChar->TeamID : -1;
+              int enemyCount = 0;
+
+              float bestFovDist = preferences.Config.SilentAim.Fov;
+              FVector bestAimPos{0.f, 0.f, 0.f};
+              bool hasAimTarget = false;
+
+              UClass *playerCls = ASTExtraPlayerCharacter::StaticClass();
+              if (!playerCls) return;
+
+              int actorCount = level->Actors.Num();
+              if (actorCount <= 0 || actorCount > 12000) return;
+
+              for (int i = 0; i < actorCount; i++) {
+                  AActor *actor = level->Actors[i];
+                  if (!IsValidAddress((kaddr)actor)) continue;
+                  if (!actor->IsA(playerCls)) continue;
+
+                  auto *enemy = (ASTExtraPlayerCharacter *)actor;
+                  if (enemy == localChar) continue;
+                  if (enemy->bDead) continue;
+                  if (myTeam != -1 && enemy->TeamID == myTeam) continue;
+
+                  bool isBot = enemy->bIsAI;
+                  if (isBot && Config.ESPMenu.HideBot) continue;
+
+                  if (!IsValidAddress((kaddr)enemy->RootComponent)) continue;
+                  FVector rootLoc = enemy->RootComponent->K2_GetComponentLocation();
+
+                  float dx = rootLoc.X - myLoc.X;
+                  float dy = rootLoc.Y - myLoc.Y;
+                  float dz = rootLoc.Z - myLoc.Z;
+                  float distMeters = std::sqrt(dx*dx + dy*dy + dz*dz) / 100.0f;
+                  if (distMeters > 450.0f) continue;
+
+                  enemyCount++;
+
+                  FVector headWorld{rootLoc.X, rootLoc.Y, rootLoc.Z + 82.0f};
+                  FVector footWorld{rootLoc.X, rootLoc.Y, rootLoc.Z - 85.0f};
+                  if (IsValidAddress((kaddr)enemy->Mesh)) {
+                      FVector hBone = enemy->Mesh->GetSocketLocation(FName("Head"));
+                      if (hBone.X != 0.f || hBone.Y != 0.f) {
+                          headWorld = {hBone.X, hBone.Y, hBone.Z + 14.0f};
+                      }
+                  }
+
+                  FVector2D head2D, foot2D;
+                  bool headOnScreen = pc->ProjectWorldLocationToScreen(headWorld, &head2D, false);
+                  bool footOnScreen = pc->ProjectWorldLocationToScreen(footWorld, &foot2D, false);
+
+                  // Aimbot candidate selection
+                  if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {
+                      bool skipAim = false;
+                      if (preferences.Config.SilentAim.IgnoreBot && isBot) skipAim = true;
+                      if (preferences.Config.SilentAim.IgnoreKnocked && enemy->Health <= 0.0f) skipAim = true;
+                      if (!skipAim) {
+                          FVector aimWorld = headWorld;
+                          if (Istargets == 1) aimWorld.Z -= 14.0f;      // Neck
+                          else if (Istargets == 2) aimWorld.Z -= 32.0f; // Chest
+                          else if (Istargets == 3) aimWorld.Z -= 52.0f; // Belly
+
+                          FVector2D aim2D;
+                          if (pc->ProjectWorldLocationToScreen(aimWorld, &aim2D, false)) {
+                              float fDist = std::hypot(aim2D.X - center.x, aim2D.Y - center.y);
+                              if (fDist < bestFovDist) {
+                                  bestFovDist = fDist;
+                                  bestAimPos = aimWorld;
+                                  hasAimTarget = true;
+                              }
+                          }
+                      }
+                  }
+
+                  if (!ESPPlayer) continue;
+
+                  // 360 Radar / Offscreen Alert
+                  if (Config.ESPMenu.Alert && (!headOnScreen || head2D.X < 0 || head2D.X > disp.x || head2D.Y < 0 || head2D.Y > disp.y)) {
+                      if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+                          float yawRad = pc->PlayerCameraManager->CameraCache.POV.Rotation.Yaw * (3.14159265f / 180.0f);
+                          float ang = std::atan2(dy, dx) - yawRad;
+                          float rad = 115.0f;
+                          ImVec2 dotPos(center.x + std::sin(ang) * rad, center.y - std::cos(ang) * rad);
+                          ImU32 alertCol = isBot ? IM_COL32(255, 255, 255, 220) : IM_COL32(255, 65, 65, 240);
+                          bg->AddCircleFilled(dotPos, 5.5f, alertCol);
+                          bg->AddCircle(dotPos, 7.0f, IM_COL32(0, 0, 0, 200), 16, 1.5f);
+                      }
+                      continue;
+                  }
+
+                  if (!headOnScreen || !footOnScreen) continue;
+
+                  float boxH = std::max(16.0f, foot2D.Y - head2D.Y);
+                  float boxW = boxH * 0.52f;
+                  float x1 = head2D.X - boxW * 0.5f;
+                  float y1 = head2D.Y;
+                  float x2 = head2D.X + boxW * 0.5f;
+                  float y2 = foot2D.Y;
+
+                  ImU32 mainCol = isBot ? IM_COL32(255, 255, 255, 245) : IM_COL32(0, 228, 255, 255);
+                  ImU32 accentGold = IM_COL32(245, 183, 0, 255);
+
+                  // Snapline
+                  if (Config.ESPMenu.Line) {
+                      bg->AddLine(ImVec2(center.x, 38.0f), ImVec2(head2D.X, y1), mainCol, 1.3f);
+                  }
+
+                  // 2D Box
+                  if (Config.ESPMenu.Box) {
+                      bg->AddRect(ImVec2(x1 - 1.0f, y1 - 1.0f), ImVec2(x2 + 1.0f, y2 + 1.0f), IM_COL32(0, 0, 0, 190), 2.0f, 0, 2.2f);
+                      bg->AddRect(ImVec2(x1, y1), ImVec2(x2, y2), mainCol, 2.0f, 0, 1.4f);
+                  }
+
+                  // Health Bar
+                  if (Config.ESPMenu.Health) {
+                      float maxHp = (enemy->HealthMax > 1.0f) ? enemy->HealthMax : 100.0f;
+                      float hpFrac = std::clamp(enemy->Health / maxHp, 0.0f, 1.0f);
+                      ImU32 hpCol = (hpFrac > 0.6f) ? IM_COL32(40, 235, 110, 255) : ((hpFrac > 0.25f) ? IM_COL32(250, 200, 20, 255) : IM_COL32(245, 55, 55, 255));
+                      float barX = x1 - 5.0f;
+                      bg->AddRectFilled(ImVec2(barX - 2.5f, y1), ImVec2(barX + 1.5f, y2), IM_COL32(10, 12, 18, 210));
+                      bg->AddRectFilled(ImVec2(barX - 2.0f, y2 - boxH * hpFrac), ImVec2(barX + 1.0f, y2), hpCol);
+                  }
+
+                  // Skeleton
+                  if (Config.ESPMenu.Skeleton && IsValidAddress((kaddr)enemy->Mesh)) {
+                      auto drawBoneSeg = [&](const char* b1, const char* b2) {
+                          FVector w1 = enemy->Mesh->GetSocketLocation(FName(b1));
+                          FVector w2 = enemy->Mesh->GetSocketLocation(FName(b2));
+                          FVector2D s1, s2;
+                          if (pc->ProjectWorldLocationToScreen(w1, &s1, false) && pc->ProjectWorldLocationToScreen(w2, &s2, false)) {
+                              bg->AddLine(ImVec2(s1.X, s1.Y), ImVec2(s2.X, s2.Y), accentGold, 1.4f);
+                          }
+                      };
+                      drawBoneSeg("Head", "neck_01");
+                      drawBoneSeg("neck_01", "spine_02");
+                      drawBoneSeg("spine_02", "pelvis");
+                      drawBoneSeg("neck_01", "upperarm_l");
+                      drawBoneSeg("upperarm_l", "lowerarm_l");
+                      drawBoneSeg("lowerarm_l", "hand_l");
+                      drawBoneSeg("neck_01", "upperarm_r");
+                      drawBoneSeg("upperarm_r", "lowerarm_r");
+                      drawBoneSeg("lowerarm_r", "hand_r");
+                      drawBoneSeg("pelvis", "thigh_l");
+                      drawBoneSeg("thigh_l", "calf_l");
+                      drawBoneSeg("calf_l", "foot_l");
+                      drawBoneSeg("pelvis", "thigh_r");
+                      drawBoneSeg("thigh_r", "calf_r");
+                      drawBoneSeg("calf_r", "foot_r");
+                  }
+
+                  // Team ID + Player Name Tag
+                  if (Config.ESPMenu.Name || Config.ESPMenu.TeamID) {
+                      char infoBuf[128] = {0};
+                      std::string pName = isBot ? "BOT" : enemy->PlayerName.ToString();
+                      if (pName.empty()) pName = isBot ? "BOT" : "Player";
+                      if (Config.ESPMenu.TeamID && Config.ESPMenu.Name) {
+                          snprintf(infoBuf, sizeof(infoBuf), "[%d] %s", enemy->TeamID, pName.c_str());
+                      } else if (Config.ESPMenu.TeamID) {
+                          snprintf(infoBuf, sizeof(infoBuf), "TEAM %d", enemy->TeamID);
+                      } else {
+                          snprintf(infoBuf, sizeof(infoBuf), "%s", pName.c_str());
+                      }
+                      ImVec2 txtSz = ImGui::CalcTextSize(infoBuf);
+                      float tx = head2D.X - txtSz.x * 0.5f;
+                      float ty = y1 - txtSz.y - 5.0f;
+                      bg->AddRectFilled(ImVec2(tx - 5.0f, ty - 2.0f), ImVec2(tx + txtSz.x + 5.0f, ty + txtSz.y + 2.0f), IM_COL32(10, 13, 20, 210), 4.0f);
+                      bg->AddText(ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), infoBuf);
+                  }
+
+                  // Distance
+                  if (Config.ESPMenu.Distance) {
+                      char distBuf[32];
+                      snprintf(distBuf, sizeof(distBuf), "%.0f m", distMeters);
+                      ImVec2 dSz = ImGui::CalcTextSize(distBuf);
+                      bg->AddText(ImVec2(head2D.X - dSz.x * 0.5f, y2 + 3.0f), accentGold, distBuf);
+                  }
+              }
+
+              // Enemy Counter Pill at Top Center
+              if (ESPPlayer && Config.ESPMenu.Enemies) {
+                  char cntBuf[48];
+                  snprintf(cntBuf, sizeof(cntBuf), "ENEMIES: %d", enemyCount);
+                  ImVec2 cSz = ImGui::CalcTextSize(cntBuf);
+                  float bx = center.x - cSz.x * 0.5f - 12.0f;
+                  bg->AddRectFilled(ImVec2(bx, 12.0f), ImVec2(bx + cSz.x + 24.0f, 36.0f), IM_COL32(12, 15, 22, 225), 8.0f);
+                  bg->AddRect(ImVec2(bx, 12.0f), ImVec2(bx + cSz.x + 24.0f, 36.0f), IM_COL32(245, 183, 0, 230), 8.0f, 0, 1.3f);
+                  bg->AddText(ImVec2(bx + 12.0f, 16.0f), enemyCount > 0 ? IM_COL32(255, 85, 85, 255) : IM_COL32(60, 235, 130, 255), cntBuf);
+              }
+
+              // Smooth Aimbot Execution
+              if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsValidAddress((kaddr)pc->PlayerCameraManager)) {
+                  bool shouldAim = false;
+                  if (chedoaim == 0 || chedoaim == 4) shouldAim = true;
+                  else if (chedoaim == 1) shouldAim = localChar->bIsWeaponFiring;
+                  else if (chedoaim == 2) shouldAim = localChar->bIsGunADS;
+                  else if (chedoaim == 3) shouldAim = (localChar->bIsWeaponFiring || localChar->bIsGunADS);
+
+                  if (shouldAim) {
+                      FVector camLoc = pc->PlayerCameraManager->CameraCache.POV.Location;
+                      FVector delta{bestAimPos.X - camLoc.X, bestAimPos.Y - camLoc.Y, bestAimPos.Z - camLoc.Z};
+                      float hyp = std::sqrt(delta.X * delta.X + delta.Y * delta.Y);
+                      float targetPitch = -std::atan2(delta.Z, hyp) * (180.0f / 3.14159265f);
+                      float targetYaw   =  std::atan2(delta.Y, delta.X) * (180.0f / 3.14159265f);
+                      if (localChar->bIsWeaponFiring) {
+                          targetPitch -= IsAimBotRecc * 0.45f;
+                      }
+
+                      FRotator curRot = pc->ControlRotation;
+                      float smooth = std::max(1.5f, AimBotSpeed);
+                      float diffYaw = targetYaw - curRot.Yaw;
+                      while (diffYaw > 180.0f) diffYaw -= 360.0f;
+                      while (diffYaw < -180.0f) diffYaw += 360.0f;
+                      float diffPitch = targetPitch - curRot.Pitch;
+
+                      FRotator newRot = curRot;
+                      newRot.Yaw   += diffYaw / smooth;
+                      newRot.Pitch += diffPitch / smooth;
+                      pc->ControlRotation = newRot;
+                  }
+              }
+          }
+          """)
+
+          code = code.replace(
+              "ImGui::NewFrame();",
+              metal_renderer_fn + "\n    ImGui::NewFrame();\n    RenderOption2MetalESP();",
+              1
+          )
 
           # 9. Persist MenuLang in readIniConfig (default = 0 -> Kurdish Sorani)
           code = code.replace(
@@ -613,10 +908,6 @@ jobs:
               'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
               1
           )
-
-          # Check optional symbols dynamically so compilation never fails on missing vars
-          opt_vis_toggle = f'MHToggle({tr_call("پشکنینی دیوار", "پشکنینا دیواری", "Visibility Check", "##a_vis")}, &isAimvisual);' if "isAimvisual" in code else ""
-          opt_esp_dist = f'ImGui::PushItemWidth(160.0f);\n                      ImGui::SliderFloat({tr_call("دووری ESP", "دوراتیا ESP", "ESP Dist", "##m_edist")}, &EspDistance, 50.0f, 500.0f, "%.0f m");\n                      ImGui::PopItemWidth();' if "EspDistance" in code else ""
 
           # 10. Build 100% Redesigned MAMAHALA Dashboard Menu
           menu_code = f"""if (MenDeal == true)
@@ -702,7 +993,7 @@ jobs:
 
               ImGui::Spacing();
 
-              // --- MAIN CONTENT AREA (DUAL GLASS CARDS) ---
+              // --- MAIN CONTENT AREA ---
               const float bodyH = 228.0f;
               const float halfW = 273.0f;
               const ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
@@ -723,9 +1014,13 @@ jobs:
                       ImGui::SameLine();
                       ImGui::Text("%s", devName ? [devName UTF8String] : "iPhone");
 
-                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("دۆخ", "ڕەوش", "Status")});
+                      ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("دۆخی SDK", "ڕەوشا SDK", "SDK Status")});
                       ImGui::SameLine();
-                      ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_call("بێ جەیلبرەیک", "بێ جەیلبرەیک", "Non-JB Safe")});
+                      if (g_SDKReady) {{
+                          ImGui::TextColored(ImVec4(0.15f, 0.95f, 0.45f, 1.0f), "%s", {tr_call("چالاکە (Metal)", "کارایە (Metal)", "Active (Metal)")});
+                      }} else {{
+                          ImGui::TextColored(ImVec4(0.98f, 0.76f, 0.05f, 1.0f), "%s", {tr_call("چاوەڕوانی یاری...", "چاڤەڕێی یاریێ...", "Initializing...")});
+                      }}
 
                       ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.78f, 1.0f), "%s:", {tr_call("کات", "دەم", "Time")});
                       ImGui::SameLine();
@@ -801,11 +1096,11 @@ jobs:
                       if (MHToggle({tr_call("ژمارەی تیم", "ژمارا تیمی", "Team ID", "##e_tid")}, &Config.ESPMenu.TeamID)) {{
                           configManager::putBoolean(config, "playerSwitch", "teamid", Config.ESPMenu.TeamID);
                       }}
-                      if (MHToggle({tr_call("چەک و دۆخ", "چەک و ڕەوش", "Weapon", "##e_wpn")}, &Config.ESPMenu.Weapon)) {{
-                          configManager::putBoolean(config, "playerSwitch", "status", Config.ESPMenu.Weapon);
-                      }}
                       if (MHToggle({tr_call("ڕادار 360", "ڕادار 360", "Radar 360", "##e_rad")}, &Config.ESPMenu.Alert)) {{
                           configManager::putBoolean(config, "playerSwitch", "radar360", Config.ESPMenu.Alert);
+                      }}
+                      if (MHToggle({tr_call("ژمارەی دوژمنان", "ژمارا دوژمنان", "Enemy Counter", "##e_cnt")}, &Config.ESPMenu.Enemies)) {{
+                          configManager::putBoolean(config, "playerSwitch", "enemies", Config.ESPMenu.Enemies);
                       }}
                       if (MHToggle({tr_call("لابردنی بۆت", "ڤەشارتنا بۆتان", "Ignore Bot", "##e_bot")}, &Config.ESPMenu.HideBot)) {{
                           configManager::putBoolean(config, "playerSwitch", "ignorebot", Config.ESPMenu.HideBot);
@@ -830,7 +1125,6 @@ jobs:
                       if (MHToggle({tr_call("پشتگوێخستنی بۆت", "نەگرتنا بۆتان", "Ignore Bot", "##a_bot")}, &preferences.Config.SilentAim.IgnoreBot)) {{
                           configManager::putBoolean(config, "SilentAim", "IgnoreBot", preferences.Config.SilentAim.IgnoreBot);
                       }}
-                      {opt_vis_toggle}
                   }}
                   ImGui::EndChild();
 
@@ -912,9 +1206,8 @@ jobs:
                   ImGui::BeginChild("##misc_right", ImVec2(halfW, bodyH), true);
                   {{
                       MHCardHeader({tr_call("ڕێکخستنی گشتی", "ڕێکخستنا گشتی", "GENERAL")}, cyanCol);
-                      {opt_esp_dist}
-                      ImGui::Spacing();
                       ImGui::TextColored(goldCol, "MAMAHALA VIP");
+                      ImGui::Spacing();
                       ImGui::TextWrapped("%s", {tr_call("هەموو گۆڕانکارییەکان خۆکارانە لە MAMAHALA.ini پاشەکەوت دەبن.", "هەمی گوهۆڕین ب شێوێ خۆکار د MAMAHALA.ini دا دهێنە پاراستن.", "All settings auto-save to MAMAHALA.ini.")});
                   }}
                   ImGui::EndChild();
@@ -1070,7 +1363,6 @@ jobs:
           }}
           """
 
-          # Replace ONLY the exact `if (MenDeal...)` block located AFTER ImGui::NewFrame()
           nf_pos = code.find("ImGui::NewFrame()")
           rend_pos = code.find("ImGui::Render()", nf_pos) if nf_pos != -1 else -1
           c_menu = 0
@@ -1084,11 +1376,10 @@ jobs:
                   if abs_end != -1 and abs_end < rend_pos:
                       code = code[:abs_start] + menu_code.strip() + code[abs_end + 1:]
                       c_menu = 1
-          print(f"Patched MAMAHALA Menu safely after NewFrame(): {c_menu}")
           if c_menu != 1:
               raise RuntimeError("Could not locate menu block between ImGui::NewFrame() and ImGui::Render()!")
 
-          # 11. Patch obbbbl(), GetGNames(), getActors() cleanly (brace-aware)
+          # 11. Patch obbbbl(), GetGNames(), getActors() for 4.7.0 TW
           new_obbbbl = textwrap.dedent("""\
           uintptr_t obbbbl() {
               uintptr_t base = Get_module_base();
@@ -1103,8 +1394,7 @@ jobs:
               return base + 0x10AF7CE68;
           }
           """)
-          code, c_obb = replace_func_by_pattern(code, r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{", new_obbbbl)
-          print(f"Patched obbbbl(): {c_obb}")
+          code, _ = replace_func_by_pattern(code, r"(?:long|uintptr_t|kaddr)\s+obbbbl\s*\(\s*\)\s*\{", new_obbbbl)
 
           new_getgnames = textwrap.dedent("""\
           TNameEntryArray *GetGNames() {
@@ -1123,18 +1413,15 @@ jobs:
               return fn ? fn() : nullptr;
           }
           """)
-          code, c_gnames = replace_func_by_pattern(code, r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{", new_getgnames)
-          print(f"Patched GetGNames(): {c_gnames}")
+          code, _ = replace_func_by_pattern(code, r"TNameEntryArray\s*\*\s*GetGNames\s*\(\s*\)\s*\{", new_getgnames)
 
-          new_getactors = textwrap.dedent("""\
-          std::vector<AActor *> getActors() {
-              return std::vector<AActor *>();
-          }
-          """)
-          code, c_actors = replace_func_by_pattern(code, r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{", new_getactors)
-          print(f"Patched getActors(): {c_actors}")
+          code, _ = replace_func_by_pattern(
+              code,
+              r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{",
+              "std::vector<AActor *> getActors() { return std::vector<AActor *>(); }"
+          )
 
-          # 12. Remove global StaticClass() init & rebrand ini filename
+          # 12. Clean unused symbols & rebrand ini filename
           code = code.replace(
               "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
               "// Removed global StaticClass() call"
@@ -1142,12 +1429,8 @@ jobs:
           code = code.replace('@"ENGINE.ini"', '@"MAMAHALA.ini"')
           if "img_misc_data" not in code and "img_skin_data" not in code and "img_visual_data" not in code:
               code = code.replace('#import "ESP/ImageData.h"', '// #import "ESP/ImageData.h"')
-
-          # 13. Comment out unused authcheatbot & PatchNonJB imports
           code = re.sub(r'^(\s*#(?:import|include)\s+"authcheatbot/[^"]+")', r'// \1', code, flags=re.MULTILINE)
           code = re.sub(r'^(\s*#(?:import|include)\s+"PatchNonJB/[^"]+")', r'// \1', code, flags=re.MULTILINE)
-
-          # 14. Forward declare isInsideFOV & disable unused getActors() call
           if "bool isInsideFOV(int x, int y);" not in code:
               code = code.replace(
                   "auto GetTargetForAimBotByFOV() {",
@@ -1156,32 +1439,44 @@ jobs:
               )
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          # 15. Fix NULL pointer guard for g_LocalPlayer / g_PlayerController
-          code, c_lp = re.subn(
-              r"(if\s*\(\s*localPlayer\s*\)\s*\{\s*\n)(\s*if\s*\(\s*WideView\s*\)\s*\{)",
-              r"\1                        g_LocalPlayer = localPlayer;\n                        g_PlayerController = localPlayerController;\n\2",
-              code,
-              count=1
-          )
-          print(f"Patched localPlayer init: {c_lp}")
-
-          # 16. PHASE 1 CRASH-FREE STARTUP: pause +load/+load1 auto-hooks until menu is verified
-          code, c_l0 = replace_func_by_pattern(
-              code,
-              r"\+\s*\(void\)\s*load\s*\{",
-              "+ (void)load\n{\n    // Phase 1: startup hooks paused so game & menu open with zero crash\n}"
-          )
-          code, c_l1 = replace_func_by_pattern(
-              code,
-              r"\+\s*\(void\)\s*load1\s*\{",
-              "+ (void)load1\n{\n    // Reserved for Phase 2 (Hybrid Metal ESP)\n}"
-          )
-          print(f"Patched +load ({c_l0}) and +load1 ({c_l1}) for crash-free startup")
+          # 13. Safe Background SDK Initialization (NO VTable hook crash!)
+          new_load = textwrap.dedent("""\
+          + (void)load
+          {
+              dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                  sleep(12);
+                  while (!Get_module_base()) {
+                      sleep(1);
+                  }
+                  while (!FName::GNames) {
+                      FName::GNames = GetGNames();
+                      sleep(1);
+                  }
+                  while (!UObject::GUObjectArray) {
+                      UObject::GUObjectArray = (FUObjectArray *)(obbbbl());
+                      sleep(1);
+                  }
+                  while (UObject::GUObjectArray->ObjObjects.Num() < 5000) {
+                      sleep(1);
+                  }
+                  g_SDKReady = true;
+              });
+          }
+          """)
+          new_load1 = textwrap.dedent("""\
+          + (void)load1
+          {
+              // Option 2 uses Metal ImGui BackgroundDrawList directly (no VTable hook needed)
+          }
+          """)
+          code, c_l0 = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load\s*\{", new_load)
+          code, c_l1 = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load1\s*\{", new_load1)
+          print(f"Patched safe SDK init +load ({c_l0}) and +load1 ({c_l1})")
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
 
-          # 17. Collect needed SDK cpp files & write standalone library Makefile (NO CydiaSubstrate)
+          # 14. Write Makefile
           sdk_candidates = [
               "SDK/MUELLER-IOS_Basic.cpp",
               "SDK/MUELLER-IOS_Basic_functions.cpp",
