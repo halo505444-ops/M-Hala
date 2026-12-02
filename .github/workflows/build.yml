@@ -54,7 +54,7 @@ jobs:
           rm -f build_work/ENGINE/ESP/imgui/imgui_demo.cpp
           find build_work/ENGINE -name ".DS_Store" -delete
 
-      - name: Patch MAMAHALA Bilingual Fonts, Movable Logo & Option 2 Metal ESP
+      - name: Patch MAMAHALA Bilingual Fonts, Movable Logo & Working Metal ESP
         run: |
           python3 - << 'PYEOF'
           import os, re, textwrap
@@ -112,7 +112,6 @@ jobs:
                   tail_pos += 1
               return src[:m.start()] + replacement.strip() + src[tail_pos:], 1
 
-          # --- Kurdish (Sorani & Badini) RTL Shaper ---
           FORMS = {
               '\u0621': ('\uFE80', None, None, None),
               '\u0622': ('\uFE81', '\uFE82', None, None),
@@ -224,7 +223,6 @@ jobs:
           def tr_call(sorani, badini, english, id_suffix=""):
               return f"Tr({c_lit(sorani, True, id_suffix)}, {c_lit(badini, True, id_suffix)}, {c_lit(english, False, id_suffix)})"
 
-          # 1. Embed IMG_5339.JPG into ESP/MHLogoData.h
           logo_hdr = "build_work/ENGINE/ESP/MHLogoData.h"
           if os.path.exists("IMG_5339.JPG") and os.path.getsize("IMG_5339.JPG") > 100:
               raw_bytes = open("IMG_5339.JPG", "rb").read()
@@ -239,12 +237,10 @@ jobs:
               lines.append("};")
               with open(logo_hdr, "w", encoding="utf-8") as f:
                   f.write("\n".join(lines) + "\n")
-              print(f"Embedded IMG_5339.JPG ({len(raw_bytes)} bytes) into MHLogoData.h")
           else:
               with open(logo_hdr, "w", encoding="utf-8") as f:
                   f.write("#pragma once\nstatic const unsigned int mh_logo_jpg_len = 0;\nstatic const unsigned char mh_logo_jpg[] = { 0 };\n")
 
-          # 2. Fix legacy <netinet6/in6.h> direct includes
           for root, _, files in os.walk("build_work/ENGINE"):
               for fn in files:
                   if fn.endswith((".h", ".hpp", ".m", ".mm", ".c", ".cpp")):
@@ -259,7 +255,6 @@ jobs:
                       except Exception:
                           pass
 
-          # 3. Replace ESP/PubgLoad.mm with Movable Circular IMG_5339.JPG Logo Button
           pubgload_path = "build_work/ENGINE/ESP/PubgLoad.mm"
           if os.path.exists(pubgload_path):
               new_pubgload = textwrap.dedent("""\
@@ -422,22 +417,18 @@ jobs:
               """)
               with open(pubgload_path, "w", encoding="utf-8") as f:
                   f.write(new_pubgload)
-              print("Updated PubgLoad.mm with auto-mounted Metal overlay & movable IMG_5339.JPG logo!")
 
           mm_path = "build_work/ENGINE/metalbiew.mm"
           with open(mm_path, "r", encoding="utf-8", errors="ignore") as f:
               code = f.read().replace("\r\n", "\n")
 
-          # Auto-detect ULevel::Actors offset from original getActors()
-          actors_offset_hex = "0x98"
+          actors_offset_hex = "0xA0"
           m_orig_ga = re.search(r"std::vector<AActor\s*\*\s*>\s*getActors\s*\(\s*\)\s*\{([\s\S]{0,1200}?)\}", code)
           if m_orig_ga:
               m_off = re.search(r"\+\s*(0x[0-9a-fA-F]+)", m_orig_ga.group(1))
               if m_off:
                   actors_offset_hex = m_off.group(1)
-          print(f"Detected ULevel Actors offset={actors_offset_hex}")
 
-          # 4. Add standard C++ headers & global g_SDKReady flag at top of file
           extra_headers = textwrap.dedent("""\
           #include <algorithm>
           #include <chrono>
@@ -455,7 +446,6 @@ jobs:
           """)
           code = extra_headers + code
 
-          # 5. Safe Get_module_base() & Neutralize isJailbroken()
           new_get_base = textwrap.dedent("""\
           static uintptr_t Get_module_base() {
               uint32_t count = _dyld_image_count();
@@ -476,7 +466,6 @@ jobs:
               "static bool isJailbroken() { return false; }"
           )
 
-          # 6. MERGED BILINGUAL FONT LOADER: AvenirNext (English + Numbers) + GeezaPro (Kurdish/Arabic)
           new_font_block = textwrap.dedent("""\
               static const ImWchar kurdish_ranges[] = {
                   0x0600, 0x06FF,
@@ -508,11 +497,9 @@ jobs:
           m_font = re.search(r"ImFontConfig\s+font_cfg;[\s\S]{0,1200}?ImGui::MergeIconsWithLatestFont\s*\([^\)]*\)\s*;", code)
           if m_font:
               code = code[:m_font.start()] + new_font_block.strip() + code[m_font.end():]
-              print("Patched Bilingual Merged Font Loader (AvenirNext + GeezaPro): 1")
 
-          # 7. Inject Language Helper, Theme Applier, Custom Toggles
           ui_and_metal_esp = textwrap.dedent("""\
-          static int MenuLang = 0; // 0 = Kurdish Sorani (Default), 1 = Kurdish Badini, 2 = English
+          static int MenuLang = 0;
 
           static inline const char* Tr(const char* sorani, const char* badini, const char* english) {
               if (MenuLang == 0) return sorani;
@@ -604,7 +591,6 @@ jobs:
           namespace Settings""")
           code = code.replace("namespace Settings", ui_and_metal_esp, 1)
 
-          # 8. Inject SFINAE-Safe Option 2 Hybrid Metal ESP + Aimbot + iPad View at FILE SCOPE
           metal_renderer_fn = textwrap.dedent("""\
           namespace MHSDK {
               template <typename G>
@@ -695,6 +681,15 @@ jobs:
                   if (pc) SetFOVImpl(pc, v, 0);
               }
 
+              template <typename P>
+              auto ApplyWideCamImpl(P* p, float v, int) -> decltype(p->ThirdPersonCameraComponent->OrthoWidth, void()) {
+                  if (IsValidAddress((kaddr)p->ThirdPersonCameraComponent)) {
+                      *(float*)((uintptr_t)&p->ThirdPersonCameraComponent->OrthoWidth - sizeof(float)) = v;
+                  }
+              }
+              template <typename P>
+              void ApplyWideCamImpl(P*, float, long) {}
+
               template <typename M>
               auto BonePosImpl(M* mesh, const FName& fn, int) -> decltype(mesh->GetSocketLocation(fn)) {
                   return mesh->GetSocketLocation(fn);
@@ -721,6 +716,20 @@ jobs:
               void SetRot(C* pc, const FRotator& r) {
                   if (pc) SetRotImpl(pc, r, 0);
               }
+
+              template <typename P>
+              auto AddYawImpl(P* p, float v, int) -> decltype(p->AddControllerYawInput(v), void()) {
+                  p->AddControllerYawInput(v);
+              }
+              template <typename P>
+              void AddYawImpl(P*, float, long) {}
+
+              template <typename P>
+              auto AddPitchImpl(P* p, float v, int) -> decltype(p->AddControllerPitchInput(v), void()) {
+                  p->AddControllerPitchInput(v);
+              }
+              template <typename P>
+              void AddPitchImpl(P*, float, long) {}
 
               template <typename C>
               auto GetRotImpl(C* pc, int) -> decltype(pc->GetControlRotation()) {
@@ -819,20 +828,60 @@ jobs:
           }
 
           static UWorld* FindSafeUWorld() {
-              if (!g_SDKReady || !UObject::GUObjectArray) return nullptr;
+              if (IsValidAddress((kaddr)GEWorld) && IsValidAddress((kaddr)GEWorld->PersistentLevel)) {
+                  return GEWorld;
+              }
+              if (!UObject::GUObjectArray) return nullptr;
               auto &gobjects = UObject::GUObjectArray->ObjObjects;
               int total = gobjects.Num();
               if (total <= 1000 || total > 600000) return nullptr;
+
               UClass *worldClass = UWorld::StaticClass();
-              if (!worldClass) return nullptr;
-              for (int i = total - 1; i >= 0; i--) {
-                  UObject *obj = MHSDK::GetUObj(gobjects, i);
-                  if (!IsValidAddress((kaddr)obj)) continue;
-                  if (obj->IsA(worldClass)) {
-                      UWorld *w = (UWorld *)obj;
-                      if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {
-                          return w;
+              if (worldClass) {
+                  for (int i = total - 1; i >= 0; i--) {
+                      UObject *obj = MHSDK::GetUObj(gobjects, i);
+                      if (!IsValidAddress((kaddr)obj)) continue;
+                      if (obj->IsA(worldClass)) {
+                          UWorld *w = (UWorld *)obj;
+                          if (IsValidAddress((kaddr)w->PersistentLevel) && IsValidAddress((kaddr)w->OwningGameInstance)) {
+                              GEWorld = w;
+                              return w;
+                          }
                       }
+                  }
+              }
+
+              UClass *engClass = UEngine::StaticClass();
+              if (engClass) {
+                  for (int i = total - 1; i >= 0; i--) {
+                      UObject *obj = MHSDK::GetUObj(gobjects, i);
+                      if (!IsValidAddress((kaddr)obj)) continue;
+                      if (obj->IsA(engClass)) {
+                          UEngine *ge = (UEngine *)obj;
+                          if (IsValidAddress((kaddr)ge->GameViewport) && IsValidAddress((kaddr)ge->GameViewport->World)) {
+                              UWorld *w = ge->GameViewport->World;
+                              if (IsValidAddress((kaddr)w->PersistentLevel)) {
+                                  GEWorld = w;
+                                  return w;
+                              }
+                          }
+                      }
+                  }
+              }
+              return nullptr;
+          }
+
+          static TArray<AActor*>* FindSafeActors(ULevel* level) {
+              if (!IsValidAddress((kaddr)level)) return nullptr;
+              auto *arr = MHSDK::GetActors(level);
+              if (IsValidAddress((kaddr)arr) && arr->Num() > 0 && arr->Num() <= 12000 && IsValidAddress((kaddr)arr->GetData())) {
+                  return arr;
+              }
+              static const uintptr_t fallbackOffsets[] = { 0xA0, 0x98, 0xA8, 0x90 };
+              for (uintptr_t off : fallbackOffsets) {
+                  auto *cand = (TArray<AActor*>*)((uintptr_t)level + off);
+                  if (IsValidAddress((kaddr)cand) && cand->Num() > 0 && cand->Num() <= 12000 && IsValidAddress((kaddr)cand->GetData())) {
+                      return cand;
                   }
               }
               return nullptr;
@@ -846,51 +895,68 @@ jobs:
               if (disp.x <= 10.0f || disp.y <= 10.0f) return;
               ImVec2 center(disp.x * 0.5f, disp.y * 0.5f);
 
-              // Draw Aimbot FOV Circle if enabled
               if (ShowFov && preferences.Config.SilentAim.AimBot) {
                   bg->AddCircle(center, preferences.Config.SilentAim.Fov, IM_COL32(245, 183, 0, 190), 64, 1.4f);
               }
 
               if (!g_SDKReady) return;
               if (!g_BonesReady && FName::GNames) InitBoneFNames();
-              if (!ESPPlayer && !preferences.Config.SilentAim.AimBot && !WideView) return;
 
               static UWorld *cachedWorld = nullptr;
               static int frameTick = 0;
-              if ((frameTick++ % 45) == 0 || !IsValidAddress((kaddr)cachedWorld)) {
+              if ((frameTick++ % 30) == 0 || !IsValidAddress((kaddr)cachedWorld) || !IsValidAddress((kaddr)cachedWorld->PersistentLevel)) {
                   cachedWorld = FindSafeUWorld();
               }
               if (!IsValidAddress((kaddr)cachedWorld)) return;
 
+              auto level = cachedWorld->PersistentLevel;
+              auto *actorsArr = FindSafeActors(level);
+              if (!actorsArr) return;
+
+              UClass *playerCls = ASTExtraPlayerCharacter::StaticClass();
+              if (!playerCls) return;
+
+              int actorCount = actorsArr->Num();
+              ASTExtraPlayerController *pc = nullptr;
+              ASTExtraPlayerCharacter *localChar = nullptr;
+
               auto gameInst = cachedWorld->OwningGameInstance;
-              if (!IsValidAddress((kaddr)gameInst)) return;
-              auto &localPlayers = gameInst->LocalPlayers;
-              if (localPlayers.Num() <= 0) return;
-              auto lp = localPlayers[0];
-              if (!IsValidAddress((kaddr)lp)) return;
-              auto pc = lp->PlayerController;
+              if (IsValidAddress((kaddr)gameInst) && gameInst->LocalPlayers.Num() > 0) {
+                  auto lp = gameInst->LocalPlayers[0];
+                  if (IsValidAddress((kaddr)lp) && IsValidAddress((kaddr)lp->PlayerController)) {
+                      pc = (ASTExtraPlayerController*)lp->PlayerController;
+                  }
+              }
+              if (!IsValidAddress((kaddr)pc) && IsValidAddress((kaddr)cachedWorld->NetDriver) && IsValidAddress((kaddr)cachedWorld->NetDriver->ServerConnection)) {
+                  pc = (ASTExtraPlayerController*)cachedWorld->NetDriver->ServerConnection->PlayerController;
+              }
               if (!IsValidAddress((kaddr)pc)) return;
 
-              auto myPawn = pc->AcknowledgedPawn;
-              ASTExtraPlayerCharacter *localChar = nullptr;
-              if (IsValidAddress((kaddr)myPawn) && myPawn->IsA(ASTExtraPlayerCharacter::StaticClass())) {
-                  localChar = (ASTExtraPlayerCharacter *)myPawn;
+              for (int i = 0; i < actorCount; i++) {
+                  AActor *actor = (*actorsArr)[i];
+                  if (!IsValidAddress((kaddr)actor) || !actor->IsA(playerCls)) continue;
+                  auto *p = (ASTExtraPlayerCharacter *)actor;
+                  if ((IsValidAddress((kaddr)pc->AcknowledgedPawn) && p == (ASTExtraPlayerCharacter *)pc->AcknowledgedPawn) || p->PlayerKey == pc->PlayerKey) {
+                      localChar = p;
+                      break;
+                  }
               }
 
-              // iPad View (WideView)
+              g_PlayerController = pc;
+              g_LocalPlayer = localChar;
+
               static bool prevWide = false;
               if (WideView) {
                   MHSDK::SetFOV(pc, (float)WideValue);
+                  if (localChar) MHSDK::ApplyWideCamImpl(localChar, (float)WideValue, 0);
                   prevWide = true;
               } else if (prevWide) {
                   MHSDK::SetFOV(pc, 80.0f);
+                  if (localChar) MHSDK::ApplyWideCamImpl(localChar, 88.0f, 0);
                   prevWide = false;
               }
 
-              auto level = cachedWorld->PersistentLevel;
-              if (!IsValidAddress((kaddr)level)) return;
-              auto *actorsArr = MHSDK::GetActors(level);
-              if (!IsValidAddress((kaddr)actorsArr)) return;
+              if (!ESPPlayer && !preferences.Config.SilentAim.AimBot) return;
 
               FVector myLoc{0.f, 0.f, 0.f};
               if (localChar && IsValidAddress((kaddr)localChar->RootComponent)) {
@@ -906,12 +972,6 @@ jobs:
               FVector bestAimPos{0.f, 0.f, 0.f};
               bool hasAimTarget = false;
 
-              UClass *playerCls = ASTExtraPlayerCharacter::StaticClass();
-              if (!playerCls) return;
-
-              int actorCount = actorsArr->Num();
-              if (actorCount <= 0 || actorCount > 12000) return;
-
               for (int i = 0; i < actorCount; i++) {
                   AActor *actor = (*actorsArr)[i];
                   if (!IsValidAddress((kaddr)actor)) continue;
@@ -919,7 +979,8 @@ jobs:
 
                   auto *enemy = (ASTExtraPlayerCharacter *)actor;
                   if (enemy == localChar) continue;
-                  if (MHSDK::IsDeadImpl(enemy, 0)) continue;
+                  if (localChar && enemy->PlayerKey == localChar->PlayerKey) continue;
+                  if (MHSDK::IsDeadImpl(enemy, 0) || enemy->bHidden) continue;
                   int enTeam = MHSDK::GetTeamImpl(enemy, 0);
                   if (myTeam != -1 && enTeam == myTeam) continue;
 
@@ -933,7 +994,8 @@ jobs:
                   float dy = rootLoc.Y - myLoc.Y;
                   float dz = rootLoc.Z - myLoc.Z;
                   float distMeters = std::sqrt(dx*dx + dy*dy + dz*dz) / 100.0f;
-                  if (distMeters > 450.0f) continue;
+                  float maxDist = (EspDistance > 0.f) ? EspDistance : 450.0f;
+                  if (distMeters > maxDist) continue;
 
                   enemyCount++;
 
@@ -953,7 +1015,6 @@ jobs:
                   float hpVal = MHSDK::GetHealthImpl(enemy, 0);
                   float hpMax = MHSDK::GetHealthMaxImpl(enemy, 0);
 
-                  // Aimbot candidate selection
                   if (preferences.Config.SilentAim.AimBot && headOnScreen && distMeters <= AimBotDistance) {
                       bool skipAim = false;
                       if (preferences.Config.SilentAim.IgnoreBot && isBot) skipAim = true;
@@ -978,7 +1039,6 @@ jobs:
 
                   if (!ESPPlayer) continue;
 
-                  // 360 Radar / Offscreen Alert
                   if (Config.ESPMenu.Alert && (!headOnScreen || head2D.X < 0 || head2D.X > disp.x || head2D.Y < 0 || head2D.Y > disp.y)) {
                       if (IsValidAddress((kaddr)pc->PlayerCameraManager)) {
                           float yawRad = pc->PlayerCameraManager->CameraCache.POV.Rotation.Yaw * (3.14159265f / 180.0f);
@@ -994,28 +1054,25 @@ jobs:
 
                   if (!headOnScreen || !footOnScreen) continue;
 
-                  float boxH = std::max(16.0f, foot2D.Y - head2D.Y);
+                  float boxH = std::max(16.0f, std::fabs(foot2D.Y - head2D.Y));
                   float boxW = boxH * 0.52f;
                   float x1 = head2D.X - boxW * 0.5f;
                   float y1 = head2D.Y;
                   float x2 = head2D.X + boxW * 0.5f;
-                  float y2 = foot2D.Y;
+                  float y2 = y1 + boxH;
 
                   ImU32 mainCol = isBot ? IM_COL32(255, 255, 255, 245) : IM_COL32(0, 228, 255, 255);
                   ImU32 accentGold = IM_COL32(245, 183, 0, 255);
 
-                  // Snapline
                   if (Config.ESPMenu.Line) {
                       bg->AddLine(ImVec2(center.x, 38.0f), ImVec2(head2D.X, y1), mainCol, 1.3f);
                   }
 
-                  // 2D Box
                   if (Config.ESPMenu.Box) {
                       bg->AddRect(ImVec2(x1 - 1.0f, y1 - 1.0f), ImVec2(x2 + 1.0f, y2 + 1.0f), IM_COL32(0, 0, 0, 190), 2.0f, 0, 2.2f);
                       bg->AddRect(ImVec2(x1, y1), ImVec2(x2, y2), mainCol, 2.0f, 0, 1.4f);
                   }
 
-                  // Health Bar
                   if (Config.ESPMenu.Health) {
                       float maxHp = (hpMax > 1.0f) ? hpMax : 100.0f;
                       float hpFrac = std::clamp(hpVal / maxHp, 0.0f, 1.0f);
@@ -1025,7 +1082,6 @@ jobs:
                       bg->AddRectFilled(ImVec2(barX - 2.0f, y2 - boxH * hpFrac), ImVec2(barX + 1.0f, y2), hpCol);
                   }
 
-                  // Skeleton
                   if (Config.ESPMenu.Skeleton && g_BonesReady && IsValidAddress((kaddr)enemy->Mesh)) {
                       auto drawBoneSeg = [&](MHBoneIdx b1, MHBoneIdx b2) {
                           if (g_BoneFNames[b1].ComparisonIndex == 0 || g_BoneFNames[b2].ComparisonIndex == 0) return;
@@ -1053,7 +1109,6 @@ jobs:
                       drawBoneSeg(B_CALF_R, B_FOOT_R);
                   }
 
-                  // Team ID + Player Name Tag
                   if (Config.ESPMenu.Name || Config.ESPMenu.TeamID) {
                       char infoBuf[128] = {0};
                       std::string pName = isBot ? "BOT" : MHSDK::GetNameImpl(enemy, 0);
@@ -1072,7 +1127,6 @@ jobs:
                       bg->AddText(ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), infoBuf);
                   }
 
-                  // Distance
                   if (Config.ESPMenu.Distance) {
                       char distBuf[32];
                       snprintf(distBuf, sizeof(distBuf), "%.0f m", distMeters);
@@ -1081,7 +1135,6 @@ jobs:
                   }
               }
 
-              // Enemy Counter Pill at Top Center
               if (ESPPlayer && Config.ESPMenu.Enemies) {
                   char cntBuf[48];
                   snprintf(cntBuf, sizeof(cntBuf), "ENEMIES: %d", enemyCount);
@@ -1092,7 +1145,6 @@ jobs:
                   bg->AddText(ImVec2(bx + 12.0f, 16.0f), enemyCount > 0 ? IM_COL32(255, 85, 85, 255) : IM_COL32(60, 235, 130, 255), cntBuf);
               }
 
-              // Smooth Aimbot Execution
               if (preferences.Config.SilentAim.AimBot && hasAimTarget && localChar && IsValidAddress((kaddr)pc->PlayerCameraManager)) {
                   bool shouldAim = false;
                   bool isFiring = MHSDK::IsFiringImpl(localChar, 0);
@@ -1123,6 +1175,8 @@ jobs:
                       newRot.Yaw   += diffYaw / smooth;
                       newRot.Pitch += diffPitch / smooth;
                       MHSDK::SetRot(pc, newRot);
+                      MHSDK::AddYawImpl(localChar, diffYaw / smooth, 0);
+                      MHSDK::AddPitchImpl(localChar, diffPitch / smooth, 0);
                   }
               }
           }
@@ -1143,14 +1197,12 @@ jobs:
               1
           )
 
-          # 9. Persist MenuLang in readIniConfig (default = 0 -> Kurdish Sorani)
           code = code.replace(
               'ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
               'MenuLang = configManager::readInteger(config, "settings", "language", 0);\n    if (MenuLang < 0 || MenuLang > 2) MenuLang = 0;\n    ModSkinn = configManager::readBoolean(config,"modSwitch", "skin", false);',
               1
           )
 
-          # 10. Build 100% Full MAMAHALA Dashboard Menu
           menu_code = f"""if (MenDeal == true)
           {{
               ApplyMAMAHALATheme();
@@ -1169,7 +1221,6 @@ jobs:
                   IM_COL32(245, 183, 0, 255)
               );
 
-              // --- TOP BRAND HEADER BAR ---
               ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.09f, 0.13f, 1.0f));
               ImGui::BeginChild("##mh_header", ImVec2(0, 38.0f), true, ImGuiWindowFlags_NoScrollbar);
               {{
@@ -1207,7 +1258,6 @@ jobs:
               ImGui::EndChild();
               ImGui::PopStyleColor();
 
-              // --- HORIZONTAL PILL NAVIGATION BAR (6 TABS) ---
               auto drawNavPill = [&](const char* title, int id) {{
                   bool active = (Settings::Tab == id);
                   if (active) {{
@@ -1234,7 +1284,6 @@ jobs:
 
               ImGui::Spacing();
 
-              // --- MAIN CONTENT AREA ---
               const float bodyH = 228.0f;
               const float halfW = 273.0f;
               const ImVec4 goldCol = ImVec4(0.98f, 0.76f, 0.05f, 1.0f);
@@ -1582,7 +1631,6 @@ jobs:
                   ImGui::EndChild();
               }}
 
-              // --- BOTTOM STATUS FOOTER BAR ---
               ImGui::Spacing();
               ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.08f, 0.12f, 1.0f));
               ImGui::BeginChild("##mh_footer", ImVec2(0, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
@@ -1620,7 +1668,6 @@ jobs:
           if c_menu != 1:
               raise RuntimeError("Could not locate menu block between ImGui::NewFrame() and ImGui::Render()!")
 
-          # 11. Patch obbbbl(), GetGNames(), getActors() for 4.7.0 TW
           new_obbbbl = textwrap.dedent("""\
           uintptr_t obbbbl() {
               uintptr_t base = Get_module_base();
@@ -1662,7 +1709,6 @@ jobs:
               "std::vector<AActor *> getActors() { return std::vector<AActor *>(); }"
           )
 
-          # 12. Clean unused symbols & rebrand ini filename
           code = code.replace(
               "UGameplayStatics* iosde = (UGameplayStatics*)UGameplayStatics::StaticClass();",
               "// Removed global StaticClass() call"
@@ -1680,12 +1726,11 @@ jobs:
               )
           code = code.replace("auto Actors = getActors();", "// auto Actors = getActors();")
 
-          # 13. Safe Background SDK & Bone Initialization (NO VTable hook crash!)
           new_load = textwrap.dedent("""\
           + (void)load
           {
               dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                  sleep(12);
+                  sleep(10);
                   while (!Get_module_base()) {
                       sleep(1);
                   }
@@ -1708,17 +1753,14 @@ jobs:
           new_load1 = textwrap.dedent("""\
           + (void)load1
           {
-              // Option 2 uses Metal ImGui BackgroundDrawList directly (no VTable hook needed)
           }
           """)
-          code, c_l0 = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load\s*\{", new_load)
-          code, c_l1 = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load1\s*\{", new_load1)
-          print(f"Patched safe SDK init +load ({c_l0}) and +load1 ({c_l1})")
+          code, _ = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load\s*\{", new_load)
+          code, _ = replace_func_by_pattern(code, r"\+\s*\(void\)\s*load1\s*\{", new_load1)
 
           with open(mm_path, "w", encoding="utf-8") as f:
               f.write(code)
 
-          # 14. Write Makefile
           sdk_candidates = [
               "SDK/MUELLER-IOS_Basic.cpp",
               "SDK/MUELLER-IOS_Basic_functions.cpp",
