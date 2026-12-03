@@ -16,7 +16,9 @@ jobs:
       - name: Setup Theos & iOS SDK
         run: |
           export THEOS=$HOME/theos
+          rm -rf $THEOS
           git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
+          rm -rf $THEOS/sdks
           git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
 
       - name: Extract Project & MUELLER SDK 4.7
@@ -688,18 +690,23 @@ jobs:
           sync_lines.append("}\n")
           sync_func_code = "\n".join(sync_lines)
 
-          # فەنکشنی گۆڕینی هەموو ناو و واتەرمارکە کۆنەکان لەناو دەقەکاندا بۆ MAMAHALA
-          def rebrand_string_literal(m):
-              lit = m.group(0)
-              if any(skip in lit for skip in ("/Script/", "com.tencent", "anogs", "ShadowTracker", ".png", ".jpg", ".dylib")):
+          # فەنکشنی گۆڕینی ناوەکان بەبێ تێکدانی ڕێچکەی #import و #include
+          def rebrand_line(line):
+              stripped = line.lstrip()
+              if stripped.startswith(("#import", "#include")):
+                  return line
+              def repl(m):
+                  lit = m.group(0)
+                  if any(skip in lit for skip in ("/Script/", "com.tencent", "anogs", "ShadowTracker", ".png", ".jpg", ".dylib", ".h\"", ".hpp\"")):
+                      return lit
+                  lit = re.sub(r"https?://t\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
+                  lit = re.sub(r"\bt\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
+                  lit = re.sub(r"@[A-Za-z0-9_]{3,}", "@MAMAHALA", lit)
+                  lit = re.sub(r"\b(no\s*crash|mueller|authcheatbot|engine)\b", "MAMAHALA", lit, flags=re.IGNORECASE)
                   return lit
-              lit = re.sub(r"https?://t\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
-              lit = re.sub(r"\bt\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
-              lit = re.sub(r"@[A-Za-z0-9_]{3,}", "@MAMAHALA", lit)
-              lit = re.sub(r"\b(no\s*crash|mueller|authcheatbot|engine)\b", "MAMAHALA", lit, flags=re.IGNORECASE)
-              return lit
+              return re.sub(r'(@?"(?:\\.|[^"\\])*")', repl, line)
 
-          # 6. نوێکردنەوەی هەموو فایلەکان بە ئۆفسێتەکانی فلاش 4.7.0 + فۆنتی کوردی + گۆڕینی هەموو ناوەکان بۆ MAMAHALA
+          # 6. نوێکردنەوەی هەموو فایلەکان بە ئۆفسێتەکانی فلاش 4.7.0 + فۆنتی کوردی + گۆڕینی ناوەکان بۆ MAMAHALA
           for root, _, files in os.walk(engine_dir):
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
@@ -709,11 +716,9 @@ jobs:
                       txt = f.read()
                   orig = txt
 
-                  # گۆڕینی ناوە کۆنەکانی ناو دەقەکان بۆ MAMAHALA
                   if fname not in ("Flash47Bypass.h", "MamaHalaMenu.h", "KurdishShaper.h", "FlashLogo.h"):
-                      txt = re.sub(r'(@?"(?:\\.|[^"\\])*")', rebrand_string_literal, txt)
+                      txt = "\n".join(rebrand_line(ln) for ln in txt.splitlines())
 
-                  # جێگرتنەوەی ئۆفسێتە کۆنەکان بە هەر 6 ئۆفسێتە پشتڕاستکراوەکەی فلاش 4.7.0
                   txt = re.sub(r"0x10A[DF][0-9A-Fa-f]{5}", "0x10ADAB470", txt) # GUObjectArray
                   txt = re.sub(r"0x105[235][0-9A-Fa-f]{5}", "0x105395D00", txt) # GName Function
                   txt = re.sub(r"0x102[12][0-9A-Fa-f]{5}", "0x10223C1A4", txt) # GWorld Function
@@ -774,6 +779,7 @@ jobs:
                   mk = mk.replace(f"{old_name}{suffix}", f"MAMAHALA{suffix}")
               if "MamaHalaInit.mm" not in mk:
                   mk = re.sub(r"(MAMAHALA_FILES\s*=.*)", r"\1 MamaHalaInit.mm", mk, count=1)
+              mk = "ARCHS = arm64\n" + mk
               mk += "\nMAMAHALA_CFLAGS += -ISDK -Wno-everything\n"
               mk += "MAMAHALA_CCFLAGS += -std=c++17 -ISDK -Wno-everything\n"
               mk += "MAMAHALA_FRAMEWORKS += UIKit Foundation Metal MetalKit QuartzCore CoreGraphics Security SystemConfiguration\n"
@@ -796,6 +802,7 @@ jobs:
       - name: Compile MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
+          export ARCHS=arm64
           cd work_dir/ENGINE
           make -j4 || make
           mkdir -p ../../output
