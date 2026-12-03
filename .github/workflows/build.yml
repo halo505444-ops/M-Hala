@@ -17,11 +17,7 @@ jobs:
         run: |
           export THEOS=$HOME/theos
           git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
-          mkdir -p $THEOS/sdks
-          curl -sL https://github.com/theos/sdks/archive/master.zip -o sdks.zip
-          unzip -q sdks.zip
-          cp -r sdks-master/*.sdk $THEOS/sdks/
-          rm -rf sdks.zip sdks-master
+          git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
 
       - name: Extract Project & MUELLER SDK 4.7
         run: |
@@ -31,7 +27,7 @@ jobs:
           find sdk_tmp -type f \( -name "*.hpp" -o -name "*.h" \) -exec cp -f {} work_dir/ENGINE/SDK/ \;
           rm -rf sdk_tmp
 
-      - name: Configure Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Kurdish/EN Menu
+      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
         run: |
           cat << 'EOF' > configure_flash.py
           import os, re, glob
@@ -56,7 +52,7 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
-          # 2. چارەسەرکەری پیتەکانی کوردی سۆرانی بۆ ImGui (Sorani Kurdish Contextual Shaper + RTL)
+          # 2. چارەسەرکەری پیتەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = '''#pragma once
           #include <string>
           #include <vector>
@@ -181,7 +177,6 @@ jobs:
                   else shaped[i] = it->second.iso;
               }
               std::reverse(shaped.begin(), shaped.end());
-              // پاراستنی ئاڕاستەی ڕاستی ژمارە و پیتە ئینگلیزییەکان لەناو ڕستەی کوردیدا
               size_t i = 0;
               while (i < shaped.size()) {
                   uint32_t c = shaped[i];
@@ -213,16 +208,16 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
-          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + 8 پاتچی ئەنتی-بانی anogs + دوگمەی لۆگۆ
+          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + 8 پاتچی ئەنتی-بانی anogs + دوگمەی لۆگۆی MAMAHALA
           bypass_code = '''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
           #import <mach/mach.h>
           #import <mach-o/dyld.h>
           #import <libkern/OSCacheControl.h>
+          #import <dlfcn.h>
           #import "FlashLogo.h"
 
-          // هەر 6 ئۆفسێتە پشتڕاستکراوەکەی پۆبجی فلاش 4.7.0 (com.tencent.igfit)
           namespace Flash47 {
               static constexpr uintptr_t GUObjectArray    = 0x10ADAB470;
               static constexpr uintptr_t GName_Function   = 0x105395D00;
@@ -256,7 +251,7 @@ jobs:
                   lbl.layer.borderWidth = 1.0;
                   lbl.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:0.85].CGColor;
                   lbl.clipsToBounds = YES;
-                  lbl.text = [NSString stringWithFormat:@"⚡ MAMAHALA OS: %@", msg];
+                  lbl.text = [NSString stringWithFormat:@"⚡ MAMAHALA: %@", msg];
                   [keyWin addSubview:lbl];
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [lbl removeFromSuperview];
@@ -315,7 +310,6 @@ jobs:
               }
           }
 
-          // چالاککردنی ئەنتی-بانی پۆبجی فلاش (com.tencent.igfit) لە یەکەم مایکرۆچرکەدا
           static inline int ApplyFlashAnogsAntiBan() {
               NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
               if (![bid isEqualToString:@"com.tencent.igfit"]) {
@@ -366,7 +360,7 @@ jobs:
                       s_ToggleBtn.imageView.contentMode = UIViewContentModeScaleAspectFill;
                   } else {
                       s_ToggleBtn.backgroundColor = [UIColor colorWithRed:0.05 green:0.08 blue:0.14 alpha:0.95];
-                      [s_ToggleBtn setTitle:@"MH" forState:UIControlStateNormal];
+                      [s_ToggleBtn setTitle:@"MAMAHALA" forState:UIControlStateNormal];
                   }
 
                   [s_ToggleBtn addTarget:self action:@selector(onToggleTap) forControlEvents:UIControlEventTouchUpInside];
@@ -397,17 +391,17 @@ jobs:
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
-          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + دوو زمان (کوردی سۆرانی و English)
+          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + کوردی سۆرانی و English بە ناوی MAMAHALA
           menu_code = '''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
           #import "KurdishShaper.h"
 
           struct MamaHalaFlashConfig {
-              bool isKurdish      = true; // زمانی سەرەکی: کوردی سۆرانی (دەتوانرێت بکرێتە ئینگلیزی)
-              int activeTab       = 0;    // 0 = SAFE PLAY , 1 = VIP FULL
+              bool isKurdish      = true;
+              int activeTab       = 0;
 
-              // بەشی ١: SAFE PLAY (تەنها شتە سەیفەکان)
+              // SAFE PLAY
               bool espEnable      = true;
               bool espBox         = true;
               bool espSkeleton    = true;
@@ -423,7 +417,7 @@ jobs:
               float aimFov        = 95.0f;
               float aimSmooth     = 6.0f;
 
-              // بەشی ٢: VIP FULL (فوول فڕی، سورعەت و هەموو تایبەتمەندییەکان)
+              // VIP FULL
               bool vipFullFly     = false;
               float flyHeight     = 3.5f;
               bool vipSuperSpeed  = false;
@@ -447,7 +441,6 @@ jobs:
               return g_MHConfig.isKurdish ? KU(kuText) : enText;
           }
 
-          // سویچی تەکنەلۆجی گڵۆپدار (Cyber Neon Toggle Switch)
           static inline bool CyberToggle(const char *id, const char *label, bool *v, ImVec4 accentCol) {
               ImGui::PushID(id);
               ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -517,7 +510,6 @@ jobs:
                   ImVec2 wp = ImGui::GetWindowPos();
                   ImVec2 ws = ImGui::GetWindowSize();
 
-                  // گۆشە تەکنەلۆجییە نیۆنەکان (Cyber HUD Corner Brackets)
                   ImU32 cyanCol = IM_COL32(0, 240, 255, 255);
                   ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
                   float br = 18.0f;
@@ -530,8 +522,7 @@ jobs:
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.5f);
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.5f);
 
-                  // شریتی سەرەوەی تەکنەلۆجی + دوگمەی گۆڕینی زمان (کوردی / English)
-                  ImGui::TextColored(ImVec4(0.00f, 0.94f, 1.00f, 1.0f), "MAMAHALA OS // FLASH 4.7");
+                  ImGui::TextColored(ImVec4(0.00f, 0.94f, 1.00f, 1.0f), "MAMAHALA  //  FLASH 4.7 VIP");
                   ImGui::SameLine(ws.x - 132.0f);
                   if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(92, 22))) {
                       g_MHConfig.isKurdish = !g_MHConfig.isKurdish;
@@ -543,15 +534,13 @@ jobs:
                   }
                   ImGui::PopStyleColor();
 
-                  // نیشاندەری دۆخی ئەنتی-بان (8/8 anogs)
                   if (g_PatchedAnogsCount >= 8) {
-                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("قەڵغانی ئەنتی-بان: 8/8 چالاکە  |  com.tencent.igfit", "ANTI-BAN SHIELD: 8/8 ACTIVE  |  com.tencent.igfit"));
+                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("MAMAHALA ئەنتی-بان: 8/8 چالاکە  |  com.tencent.igfit", "MAMAHALA ANTI-BAN: 8/8 ACTIVE  |  com.tencent.igfit"));
                   } else {
-                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("قەڵغانی ئەنتی-بان", "ANTI-BAN SHIELD"), g_PatchedAnogsCount);
+                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("MAMAHALA ئەنتی-بان", "MAMAHALA ANTI-BAN"), g_PatchedAnogsCount);
                   }
                   ImGui::Spacing();
 
-                  // دوو دوگمەی سەرەکی هەڵبژاردنی بەشەکان (SAFE PLAY vs VIP FULL)
                   float tabW = (ws.x - 32.0f) * 0.5f;
                   ImVec4 safeCol = ImVec4(0.05f, 0.95f, 0.62f, 1.0f);
                   ImVec4 vipCol  = ImVec4(1.00f, 0.22f, 0.45f, 1.0f);
@@ -570,10 +559,8 @@ jobs:
                   ImGui::PopStyleColor();
                   ImGui::Spacing();
 
-                  // ناوەڕۆکی بەشی هەڵبژێردراو
                   ImGui::BeginChild("CyberContentPane", ImVec2(0, 0), true);
                   if (g_MHConfig.activeTab == 0) {
-                      // ==================== بەشی ١: SAFE PLAY ====================
                       ImGui::Columns(2, "SafeGrid", false);
                       CyberToggle("esp_on",   Tr("چالاککردنی ESP", "Master ESP"),        &g_MHConfig.espEnable,   safeCol);
                       CyberToggle("esp_box",  Tr("سندوقی دوژمن", "ESP Box"),             &g_MHConfig.espBox,      safeCol);
@@ -596,7 +583,6 @@ jobs:
                           ImGui::SliderFloat(Tr("نەرمی ئەیم (Smooth)", "Smoothness"), &g_MHConfig.aimSmooth, 1.0f, 15.0f, "%.1f");
                       }
                   } else {
-                      // ==================== بەشی ٢: VIP FULL ====================
                       CyberToggle("vip_fly", Tr("فڕینی تەواو (Full Fly)", "Full Fly / Sky Walk"), &g_MHConfig.vipFullFly, vipCol);
                       if (g_MHConfig.vipFullFly) {
                           ImGui::SliderFloat(Tr("بەرزی فڕین (مەتر)", "Fly Height (m)"), &g_MHConfig.flyHeight, 1.0f, 15.0f, "%.1f");
@@ -627,7 +613,7 @@ jobs:
                       }
 
                       ImGui::Spacing();
-                      if (ImGui::Button(Tr("نوێکردنەوەی 8 پاتچی ئەنتی-بان", "RE-PATCH 8/8 ANOGS ANTI-BAN"), ImVec2(-1, 28))) {
+                      if (ImGui::Button(Tr("نوێکردنەوەی 8 پاتچی MAMAHALA", "RE-PATCH 8/8 MAMAHALA ANTI-BAN"), ImVec2(-1, 28))) {
                           int n = ApplyFlashAnogsAntiBan();
                           ShowFlashShieldAlert([NSString stringWithFormat:@"ANTI-BAN SYNCED (%d/8)", n]);
                       }
@@ -640,16 +626,16 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 5. دۆزینەوەی گۆڕاوەکانی ناو PROJECT-NOCRASH و بەستنەوەیان بە مینۆ نوێیەکە تا هەموو تایبەتمەندییەکان کاربکەن
+          # 5. دۆزینەوەی گۆڕاوە سەرەکییەکان و بەستنەوەیان بە مینۆی MAMAHALA
           bool_vars, float_vars = set(), set()
           for target_file in ("metalbiew.mm", "ESP/PubgLoad.mm", "ESP/Includes.h"):
               p = os.path.join(engine_dir, target_file)
               if os.path.exists(p):
                   with open(p, "r", errors="ignore") as f:
                       c = f.read()
-                  for m in re.finditer(r"\bbool\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c):
+                  for m in re.finditer(r"^(?:static\s+)?bool\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c, re.MULTILINE):
                       bool_vars.add(m.group(1))
-                  for m in re.finditer(r"\bfloat\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c):
+                  for m in re.finditer(r"^(?:static\s+)?float\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c, re.MULTILINE):
                       float_vars.add(m.group(1))
 
           sync_lines = ["static inline void SyncMamaHalaToEngine() {"]
@@ -702,7 +688,18 @@ jobs:
           sync_lines.append("}\n")
           sync_func_code = "\n".join(sync_lines)
 
-          # 6. نوێکردنەوەی هەموو فایلەکانی ناو ENGINE بە ئۆفسێتەکانی فلاش 4.7.0 + فۆنتی کوردی + مینۆ نوێیەکە
+          # فەنکشنی گۆڕینی هەموو ناو و واتەرمارکە کۆنەکان لەناو دەقەکاندا بۆ MAMAHALA
+          def rebrand_string_literal(m):
+              lit = m.group(0)
+              if any(skip in lit for skip in ("/Script/", "com.tencent", "anogs", "ShadowTracker", ".png", ".jpg", ".dylib")):
+                  return lit
+              lit = re.sub(r"https?://t\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
+              lit = re.sub(r"\bt\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
+              lit = re.sub(r"@[A-Za-z0-9_]{3,}", "@MAMAHALA", lit)
+              lit = re.sub(r"\b(no\s*crash|mueller|authcheatbot|engine)\b", "MAMAHALA", lit, flags=re.IGNORECASE)
+              return lit
+
+          # 6. نوێکردنەوەی هەموو فایلەکان بە ئۆفسێتەکانی فلاش 4.7.0 + فۆنتی کوردی + گۆڕینی هەموو ناوەکان بۆ MAMAHALA
           for root, _, files in os.walk(engine_dir):
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
@@ -712,17 +709,19 @@ jobs:
                       txt = f.read()
                   orig = txt
 
+                  # گۆڕینی ناوە کۆنەکانی ناو دەقەکان بۆ MAMAHALA
+                  if fname not in ("Flash47Bypass.h", "MamaHalaMenu.h", "KurdishShaper.h", "FlashLogo.h"):
+                      txt = re.sub(r'(@?"(?:\\.|[^"\\])*")', rebrand_string_literal, txt)
+
                   # جێگرتنەوەی ئۆفسێتە کۆنەکان بە هەر 6 ئۆفسێتە پشتڕاستکراوەکەی فلاش 4.7.0
                   txt = re.sub(r"0x10A[DF][0-9A-Fa-f]{5}", "0x10ADAB470", txt) # GUObjectArray
                   txt = re.sub(r"0x105[235][0-9A-Fa-f]{5}", "0x105395D00", txt) # GName Function
                   txt = re.sub(r"0x102[12][0-9A-Fa-f]{5}", "0x10223C1A4", txt) # GWorld Function
                   txt = re.sub(r"0x1065[0-9A-Fa-f]{5}", "0x10652B208", txt) # ActorArray Decry
 
-                  # چاککردنی هەڵەکانی کۆمپایل لە SDK 4.7
                   txt = txt.replace("bEnableFading", "bAlwaysRelevant")
                   txt = txt.replace("->HP", "->Health")
 
-                  # زیادکردنی مەودای پیتەکانی کوردی سۆرانی بۆ فۆنتی ImGui
                   txt = txt.replace(
                       "io.Fonts->GetGlyphRangesDefault()",
                       "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
@@ -734,15 +733,11 @@ jobs:
                           txt = header_inject + txt
                       txt = re.sub(r"\b(MenDeal|showMenu|isShowMenu|bShowMenu)\b", "g_MenuOpen", txt)
 
-                  # گۆڕینی تەواوی مینۆی کۆنی ناو metalbiew.mm بە مینۆ تەکنەلۆجییە نوێیەکە
                   if fname == "metalbiew.mm":
+                      txt = re.sub(r'\bImGui::Begin\s*\(', '(false && ImGui::Begin(', txt)
                       txt = txt.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n    SyncMamaHalaToEngine();\n    RenderMamaHalaTechMenu();")
-                      # شاردنەوەی پەنجەرەی کۆنی ImGui ئەگەر مابێتەوە
-                      txt = re.sub(r'ImGui::Begin\s*\(\s*"[^"]*"', 'if (false) ImGui::Begin("##OldMenuHidden"', txt)
                       idx = txt.find("ImGui::NewFrame();")
                       if idx != -1:
-                          line_start = txt.rfind("\n", 0, idx)
-                          # دانانی SyncMamaHalaToEngine پێش فەنکشنی ڕێندەرکردن
                           func_start = txt.rfind("\n-", 0, idx)
                           if func_start == -1:
                               func_start = txt.rfind("\nvoid ", 0, idx)
@@ -767,33 +762,34 @@ jobs:
           with open(os.path.join(engine_dir, "MamaHalaInit.mm"), "w") as out:
               out.write(init_mm)
 
-          # 8. نوێکردنەوەی Makefile و MAMAHALA.plist بۆ تەنها com.tencent.igfit
+          # 8. گۆڕینی تەواوی ناوی پڕۆژە لە Makefile و control و plist بۆ MAMAHALA
           mk_path = os.path.join(engine_dir, "Makefile")
           if os.path.exists(mk_path):
               with open(mk_path, "r") as f:
                   mk = f.read()
+              m = re.search(r"TWEAK_NAME\s*=\s*(\S+)", mk)
+              old_name = m.group(1) if m else "ENGINE"
               mk = re.sub(r"TWEAK_NAME\s*=\s*\S+", "TWEAK_NAME = MAMAHALA", mk)
-              mk = mk.replace("ENGINE_FILES", "MAMAHALA_FILES")
-              mk = mk.replace("ENGINE_FRAMEWORKS", "MAMAHALA_FRAMEWORKS")
-              mk = mk.replace("ENGINE_CFLAGS", "MAMAHALA_CFLAGS")
-              mk = mk.replace("ENGINE_CCFLAGS", "MAMAHALA_CCFLAGS")
-              mk = mk.replace("ENGINE_LDFLAGS", "MAMAHALA_LDFLAGS")
+              for suffix in ("_FILES", "_FRAMEWORKS", "_CFLAGS", "_CCFLAGS", "_LDFLAGS", "_OBJ_FILES"):
+                  mk = mk.replace(f"{old_name}{suffix}", f"MAMAHALA{suffix}")
               if "MamaHalaInit.mm" not in mk:
                   mk = re.sub(r"(MAMAHALA_FILES\s*=.*)", r"\1 MamaHalaInit.mm", mk, count=1)
-              mk += "\nMAMAHALA_CFLAGS += -ISDK -Wno-everything -fobjc-arc\n"
-              mk += "MAMAHALA_CCFLAGS += -std=c++17 -ISDK -Wno-everything -fobjc-arc\n"
+              mk += "\nMAMAHALA_CFLAGS += -ISDK -Wno-everything\n"
+              mk += "MAMAHALA_CCFLAGS += -std=c++17 -ISDK -Wno-everything\n"
               mk += "MAMAHALA_FRAMEWORKS += UIKit Foundation Metal MetalKit QuartzCore CoreGraphics Security SystemConfiguration\n"
               with open(mk_path, "w") as f:
                   f.write(mk)
 
-          plist_old = os.path.join(engine_dir, "ENGINE.plist")
-          plist_new = os.path.join(engine_dir, "MAMAHALA.plist")
-          with open(plist_new, "w") as f:
-              f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
-          if os.path.exists(plist_old):
-              os.remove(plist_old)
+          ctrl_path = os.path.join(engine_dir, "control")
+          with open(ctrl_path, "w") as f:
+              f.write("Package: com.mamahala.flash47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP FLASH 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
 
-          print("Configured MAMAHALA Flash 4.7 (com.tencent.igfit) successfully.")
+          for old_plist in glob.glob(os.path.join(engine_dir, "*.plist")):
+              os.remove(old_plist)
+          with open(os.path.join(engine_dir, "MAMAHALA.plist"), "w") as f:
+              f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
+
+          print("All names rebranded to MAMAHALA successfully.")
           EOF
           python3 configure_flash.py
 
@@ -801,7 +797,7 @@ jobs:
         run: |
           export THEOS=$HOME/theos
           cd work_dir/ENGINE
-          make package FINALPACKAGE=1 || make
+          make -j4 || make
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
 
