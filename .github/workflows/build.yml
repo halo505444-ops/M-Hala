@@ -37,7 +37,7 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری
+          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -54,7 +54,7 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
-          # 2. چارەسەرکەری پیتەکانی کوردی سۆرانی بۆ ImGui
+          # 2. چارەسەرکەری پیتە لکاوەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = '''#pragma once
           #include <string>
           #include <vector>
@@ -210,7 +210,7 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
-          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + 8 پاتچی ئەنتی-بانی anogs + دوگمەی لۆگۆی MAMAHALA
+          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + 8 پاتچە ئەنتی-بانەکەی anogs
           bypass_code = '''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -229,17 +229,18 @@ jobs:
               static constexpr uintptr_t ActorArray_Decry = 0x10652B208;
           }
 
-          static bool g_MenuOpen = false;
           static int g_PatchedAnogsCount = 0;
           static bool g_IsFlashTarget = false;
 
-          static inline void ShowFlashShieldAlert(NSString *msg) {
+          static inline void ShowMamaHalaAlert(NSString *msg) {
               dispatch_async(dispatch_get_main_queue(), ^{
-                  UIWindow *keyWin = nil;
-                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                      if (scene.activationState == UISceneActivationStateForegroundActive) {
-                          for (UIWindow *w in scene.windows) {
-                              if (w.isKeyWindow) { keyWin = w; break; }
+                  UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
+                  if (!keyWin) {
+                      for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                          if (scene.activationState == UISceneActivationStateForegroundActive) {
+                              for (UIWindow *w in scene.windows) {
+                                  if (w.isKeyWindow) { keyWin = w; break; }
+                              }
                           }
                       }
                   }
@@ -326,74 +327,11 @@ jobs:
               uintptr_t anogsBase = GetImageBaseByName("anogs");
               return anogsBase ? PatchAnogsAtBase(anogsBase) : g_PatchedAnogsCount;
           }
-
-          @interface MamaHalaFloatingToggle : NSObject
-          + (void)installToggleButton;
-          @end
-
-          @implementation MamaHalaFloatingToggle
-          static UIButton *s_ToggleBtn = nil;
-
-          + (void)installToggleButton {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  if (s_ToggleBtn) return;
-                  UIWindow *keyWin = nil;
-                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                      if (scene.activationState == UISceneActivationStateForegroundActive) {
-                          for (UIWindow *w in scene.windows) {
-                              if (w.isKeyWindow) { keyWin = w; break; }
-                          }
-                      }
-                  }
-                  if (!keyWin) { [self installToggleButton]; return; }
-
-                  NSData *imgData = [NSData dataWithBytes:g_FlashLogoData length:g_FlashLogoSize];
-                  UIImage *logoImg = [UIImage imageWithData:imgData];
-
-                  s_ToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-                  s_ToggleBtn.frame = CGRectMake(24, 110, 54, 54);
-                  s_ToggleBtn.layer.cornerRadius = 27.0;
-                  s_ToggleBtn.layer.masksToBounds = YES;
-                  s_ToggleBtn.layer.borderWidth = 2.2;
-                  s_ToggleBtn.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
-                  s_ToggleBtn.layer.zPosition = 99999;
-                  if (logoImg) {
-                      [s_ToggleBtn setImage:logoImg forState:UIControlStateNormal];
-                      s_ToggleBtn.imageView.contentMode = UIViewContentModeScaleAspectFill;
-                  } else {
-                      s_ToggleBtn.backgroundColor = [UIColor colorWithRed:0.05 green:0.08 blue:0.14 alpha:0.95];
-                      [s_ToggleBtn setTitle:@"MAMAHALA" forState:UIControlStateNormal];
-                  }
-
-                  [s_ToggleBtn addTarget:self action:@selector(onToggleTap) forControlEvents:UIControlEventTouchUpInside];
-                  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onDragBtn:)];
-                  [s_ToggleBtn addGestureRecognizer:pan];
-                  [keyWin addSubview:s_ToggleBtn];
-              });
-          }
-
-          + (void)onToggleTap {
-              g_MenuOpen = !g_MenuOpen;
-              s_ToggleBtn.layer.borderColor = g_MenuOpen
-                  ? [UIColor colorWithRed:1.0 green:0.18 blue:0.38 alpha:1.0].CGColor
-                  : [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
-          }
-
-          + (void)onDragBtn:(UIPanGestureRecognizer *)pan {
-              UIView *v = pan.view;
-              UIView *parent = v.superview;
-              CGPoint tr = [pan translationInView:parent];
-              CGFloat nx = MIN(MAX(v.center.x + tr.x, 30), parent.bounds.size.width - 30);
-              CGFloat ny = MIN(MAX(v.center.y + tr.y, 40), parent.bounds.size.height - 40);
-              v.center = CGPointMake(nx, ny);
-              [pan setTranslation:CGPointZero inView:parent];
-          }
-          @end
           '''
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
-          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + کوردی سۆرانی و English بە ناوی MAMAHALA
+          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + کوردی سۆرانی و English + دوو بەشی SAFE PLAY و VIP FULL
           menu_code = '''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -403,38 +341,37 @@ jobs:
               bool isKurdish      = true;
               int activeTab       = 0;
 
-              // SAFE PLAY
+              // بەشی ١: SAFE PLAY (تەنها شتە سەیفەکان)
               bool espEnable      = true;
+              bool espEnemies     = true;
               bool espBox         = true;
               bool espSkeleton    = true;
               bool espLine        = true;
               bool espHealth      = true;
-              bool espNameTeam    = true;
+              bool espName        = true;
+              bool espTeamID      = true;
               bool espDistance    = true;
+              bool espWeapon      = true;
               bool espAlert360    = true;
-              bool espVehicles    = true;
-              bool espItems       = false;
+              bool espGrenade     = true;
+              bool ignoreBot      = false;
               bool lineOfSight    = true;
               bool safeAimbot     = false;
-              float aimFov        = 95.0f;
-              float aimSmooth     = 6.0f;
+              bool showFov        = true;
+              float aimFov        = 110.0f;
+              float aimSmooth     = 7.0f;
 
-              // VIP FULL
+              // بەشی ٢: VIP FULL (فوول فڕی، سورعەت و هەموو تایبەتمەندییەکان)
               bool vipFullFly     = false;
-              float flyHeight     = 3.5f;
+              float flySpeed      = 600.0f;
               bool vipSuperSpeed  = false;
-              float speedValue    = 2.2f;
+              float speedMult     = 2.2f;
               bool vipHighJump    = false;
-              bool vipMagicBullet = false;
-              bool vipSilentAim   = false;
               bool vipNoRecoil    = false;
-              bool vipFastBullet  = false;
-              bool vipSmallCross  = false;
-              bool vipNoGrassFog  = false;
-              bool vipBlackSky    = false;
+              bool vipPrediction  = false;
               bool vipSpeedCar    = false;
               bool vipIpadView    = false;
-              float ipadFov       = 108.0f;
+              int ipadFov         = 105;
           };
 
           static MamaHalaFlashConfig g_MHConfig;
@@ -447,8 +384,8 @@ jobs:
               ImGui::PushID(id);
               ImDrawList *dl = ImGui::GetWindowDrawList();
               ImVec2 p = ImGui::GetCursorScreenPos();
-              float h = 22.0f;
-              float w = 42.0f;
+              float h = 21.0f;
+              float w = 40.0f;
               float r = h * 0.5f;
 
               bool clicked = ImGui::InvisibleButton("##sw", ImVec2(w, h));
@@ -469,7 +406,7 @@ jobs:
               }
               dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 4.0f, knobCol);
 
-              ImGui::SameLine(0.0f, 9.0f);
+              ImGui::SameLine(0.0f, 8.0f);
               ImGui::AlignTextToFramePadding();
               ImGui::TextColored(*v ? ImVec4(0.96f, 0.98f, 1.0f, 1.0f) : ImVec4(0.68f, 0.74f, 0.84f, 1.0f), "%s", label);
               ImGui::PopID();
@@ -485,7 +422,7 @@ jobs:
               s.WindowBorderSize  = 1.2f;
               s.ChildBorderSize   = 1.0f;
               s.WindowPadding     = ImVec2(12, 12);
-              s.ItemSpacing       = ImVec2(8, 7);
+              s.ItemSpacing       = ImVec2(8, 6);
 
               ImVec4 *c = s.Colors;
               c[ImGuiCol_WindowBg]         = ImVec4(0.04f, 0.05f, 0.08f, 0.96f);
@@ -501,17 +438,18 @@ jobs:
               c[ImGuiCol_ButtonActive]     = ImVec4(0.00f, 0.94f, 1.00f, 0.65f);
           }
 
-          static inline void RenderMamaHalaTechMenu() {
-              if (!g_MenuOpen) return;
+          static inline void RenderMamaHalaTechMenu(bool *pOpen, void *logoTexPtr) {
+              if (!pOpen || !(*pOpen)) return;
 
               ApplyCyberTechTheme();
-              ImGui::SetNextWindowSize(ImVec2(460, 355), ImGuiCond_FirstUseEver);
+              ImGui::SetNextWindowSize(ImVec2(475, 360), ImGuiCond_FirstUseEver);
 
-              if (ImGui::Begin("##MAMAHALA_CYBER_HUD", &g_MenuOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
+              if (ImGui::Begin("##MAMAHALA_CYBER_HUD", pOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
                   ImDrawList *dl = ImGui::GetWindowDrawList();
                   ImVec2 wp = ImGui::GetWindowPos();
                   ImVec2 ws = ImGui::GetWindowSize();
 
+                  // گۆشە تەکنەلۆجییە نیۆنەکان (Cyber HUD Corners)
                   ImU32 cyanCol = IM_COL32(0, 240, 255, 255);
                   ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
                   float br = 18.0f;
@@ -524,15 +462,19 @@ jobs:
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.5f);
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.5f);
 
+                  if (logoTexPtr) {
+                      ImGui::Image((ImTextureID)logoTexPtr, ImVec2(24, 24));
+                      ImGui::SameLine();
+                  }
                   ImGui::TextColored(ImVec4(0.00f, 0.94f, 1.00f, 1.0f), "MAMAHALA  //  FLASH 4.7 VIP");
-                  ImGui::SameLine(ws.x - 132.0f);
-                  if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(92, 22))) {
+                  ImGui::SameLine(ws.x - 134.0f);
+                  if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(94, 22))) {
                       g_MHConfig.isKurdish = !g_MHConfig.isKurdish;
                   }
                   ImGui::SameLine();
                   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.12f, 0.25f, 0.90f));
                   if (ImGui::Button("X", ImVec2(24, 22))) {
-                      g_MenuOpen = false;
+                      *pOpen = false;
                   }
                   ImGui::PopStyleColor();
 
@@ -543,6 +485,7 @@ jobs:
                   }
                   ImGui::Spacing();
 
+                  // دوو دوگمەی هەڵبژاردنی بەشەکان (SAFE PLAY و VIP FULL)
                   float tabW = (ws.x - 32.0f) * 0.5f;
                   ImVec4 safeCol = ImVec4(0.05f, 0.95f, 0.62f, 1.0f);
                   ImVec4 vipCol  = ImVec4(1.00f, 0.22f, 0.45f, 1.0f);
@@ -565,59 +508,59 @@ jobs:
                   if (g_MHConfig.activeTab == 0) {
                       ImGui::Columns(2, "SafeGrid", false);
                       CyberToggle("esp_on",   Tr("چالاککردنی ESP", "Master ESP"),        &g_MHConfig.espEnable,   safeCol);
+                      CyberToggle("esp_cnt",  Tr("ژمارەی یاریزانان", "Enemy Counter"),     &g_MHConfig.espEnemies,  safeCol);
                       CyberToggle("esp_box",  Tr("سندوقی دوژمن", "ESP Box"),             &g_MHConfig.espBox,      safeCol);
                       CyberToggle("esp_skel", Tr("ئێسکەپەیکەر", "ESP Skeleton"),         &g_MHConfig.espSkeleton, safeCol);
                       CyberToggle("esp_line", Tr("هێڵی ئاڕاستە", "ESP Line"),            &g_MHConfig.espLine,     safeCol);
                       CyberToggle("esp_hp",   Tr("ئاستی خوێن", "ESP Health"),           &g_MHConfig.espHealth,   safeCol);
                       CyberToggle("esp_los",  Tr("پشکنینی پشت دیوار", "LineOfSight"),    &g_MHConfig.lineOfSight, safeCol);
                       ImGui::NextColumn();
-                      CyberToggle("esp_name", Tr("ناو و تیم", "Name & Team"),            &g_MHConfig.espNameTeam, safeCol);
+                      CyberToggle("esp_name", Tr("ناوی دوژمن", "Enemy Name"),            &g_MHConfig.espName,     safeCol);
+                      CyberToggle("esp_team", Tr("ژمارەی تیم", "Team ID"),               &g_MHConfig.espTeamID,   safeCol);
                       CyberToggle("esp_dist", Tr("دووری دوژمن", "Distance"),             &g_MHConfig.espDistance, safeCol);
+                      CyberToggle("esp_wep",  Tr("چەکی دوژمن", "Enemy Weapon"),          &g_MHConfig.espWeapon,   safeCol);
                       CyberToggle("esp_360",  Tr("ئاگادارکەرەوەی 360", "360 Alert"),     &g_MHConfig.espAlert360, safeCol);
-                      CyberToggle("esp_veh",  Tr("ئۆتۆمبێلەکان", "Vehicles"),           &g_MHConfig.espVehicles, safeCol);
-                      CyberToggle("esp_item", Tr("چەک و کەلوپەل", "Loot & Items"),       &g_MHConfig.espItems,    safeCol);
-                      CyberToggle("aim_safe", Tr("ئەیمبۆتی سەیف", "Safe Touch Aim"),     &g_MHConfig.safeAimbot,  safeCol);
+                      CyberToggle("esp_grn",  Tr("ئاگادارکەرەوەی بۆمب", "Grenade Warn"), &g_MHConfig.espGrenade,  safeCol);
+                      CyberToggle("esp_bot",  Tr("شاردنەوەی بۆت", "Ignore Bot"),         &g_MHConfig.ignoreBot,   safeCol);
                       ImGui::Columns(1);
 
+                      ImGui::Separator();
+                      CyberToggle("aim_safe", Tr("ئەیمبۆتی سەیف", "Safe Aimbot"), &g_MHConfig.safeAimbot, safeCol);
                       if (g_MHConfig.safeAimbot) {
-                          ImGui::Separator();
-                          ImGui::SliderFloat(Tr("بازنەی ئەیم (FOV)", "Aim FOV"), &g_MHConfig.aimFov, 20.0f, 180.0f, "%.0f");
-                          ImGui::SliderFloat(Tr("نەرمی ئەیم (Smooth)", "Smoothness"), &g_MHConfig.aimSmooth, 1.0f, 15.0f, "%.1f");
+                          ImGui::SameLine(220);
+                          CyberToggle("aim_fov", Tr("بازنەی ئەیم", "Show FOV"), &g_MHConfig.showFov, safeCol);
+                          ImGui::SliderFloat(Tr("قەبارەی بازنە (FOV)", "Aim FOV"), &g_MHConfig.aimFov, 30.0f, 300.0f, "%.0f");
+                          ImGui::SliderFloat(Tr("نەرمی ئەیم (Smooth)", "Smoothness"), &g_MHConfig.aimSmooth, 2.0f, 15.0f, "%.1f");
                       }
                   } else {
                       CyberToggle("vip_fly", Tr("فڕینی تەواو (Full Fly)", "Full Fly / Sky Walk"), &g_MHConfig.vipFullFly, vipCol);
                       if (g_MHConfig.vipFullFly) {
-                          ImGui::SliderFloat(Tr("بەرزی فڕین (مەتر)", "Fly Height (m)"), &g_MHConfig.flyHeight, 1.0f, 15.0f, "%.1f");
+                          ImGui::SliderFloat(Tr("خێرایی فڕین", "Fly Speed"), &g_MHConfig.flySpeed, 300.0f, 2000.0f, "%.0f");
                       }
 
                       CyberToggle("vip_spd", Tr("سورعەتی خێرا (Super Speed)", "Super Speed / Flash"), &g_MHConfig.vipSuperSpeed, vipCol);
                       if (g_MHConfig.vipSuperSpeed) {
-                          ImGui::SliderFloat(Tr("خێرایی ڕاکردن", "Speed Multiplier"), &g_MHConfig.speedValue, 1.1f, 5.0f, "%.1fx");
+                          ImGui::SliderFloat(Tr("خێرایی ڕاکردن", "Speed Multiplier"), &g_MHConfig.speedMult, 1.2f, 4.5f, "%.1fx");
                       }
 
                       ImGui::Separator();
                       ImGui::Columns(2, "VipGrid", false);
-                      CyberToggle("vip_jmp",  Tr("بازدانی بەرز", "High Jump"),           &g_MHConfig.vipHighJump,    vipCol);
-                      CyberToggle("vip_mag",  Tr("فیشەکی سیحری", "Magic Bullet"),        &g_MHConfig.vipMagicBullet, vipCol);
-                      CyberToggle("vip_sil",  Tr("ئەیمی بێدەنگ", "Silent Aim"),          &g_MHConfig.vipSilentAim,   vipCol);
-                      CyberToggle("vip_rec",  Tr("نەمانی لەرزین", "No Recoil"),          &g_MHConfig.vipNoRecoil,    vipCol);
-                      CyberToggle("vip_fst",  Tr("فیشەکی خێرا", "Fast Bullet"),          &g_MHConfig.vipFastBullet,  vipCol);
+                      CyberToggle("vip_jmp",  Tr("بازدانی بەرز", "High Jump"),           &g_MHConfig.vipHighJump,   vipCol);
+                      CyberToggle("vip_rec",  Tr("نەمانی لەرزین و بڵاوبوونەوە", "No Recoil & Spread"), &g_MHConfig.vipNoRecoil, vipCol);
+                      CyberToggle("vip_prd",  Tr("پێشبینی فیشەک", "Bullet Prediction"),  &g_MHConfig.vipPrediction, vipCol);
                       ImGui::NextColumn();
-                      CyberToggle("vip_crs",  Tr("نیشانەی بچووک", "Small Crosshair"),    &g_MHConfig.vipSmallCross,  vipCol);
-                      CyberToggle("vip_grs",  Tr("بێ گژوگیا و تەم", "No Grass & Fog"),   &g_MHConfig.vipNoGrassFog,  vipCol);
-                      CyberToggle("vip_sky",  Tr("ئاسمانی ڕەش", "Black Sky"),            &g_MHConfig.vipBlackSky,    vipCol);
-                      CyberToggle("vip_car",  Tr("خێرایی سەیارە", "Speed Car"),          &g_MHConfig.vipSpeedCar,    vipCol);
-                      CyberToggle("vip_ipad", Tr("شاشەی ئایپاد", "iPad View"),           &g_MHConfig.vipIpadView,    vipCol);
+                      CyberToggle("vip_car",  Tr("خێرایی سەیارە", "Speed Car"),          &g_MHConfig.vipSpeedCar,   vipCol);
+                      CyberToggle("vip_ipad", Tr("شاشەی ئایپاد", "iPad View"),           &g_MHConfig.vipIpadView,   vipCol);
                       ImGui::Columns(1);
 
                       if (g_MHConfig.vipIpadView) {
-                          ImGui::SliderFloat(Tr("گۆشەی ئایپاد (FOV)", "iPad FOV"), &g_MHConfig.ipadFov, 80.0f, 130.0f, "%.0f");
+                          ImGui::SliderInt(Tr("گۆشەی ئایپاد (FOV)", "iPad FOV"), &g_MHConfig.ipadFov, 80, 140);
                       }
 
                       ImGui::Spacing();
                       if (ImGui::Button(Tr("نوێکردنەوەی 8 پاتچی MAMAHALA", "RE-PATCH 8/8 MAMAHALA ANTI-BAN"), ImVec2(-1, 28))) {
                           int n = ApplyFlashAnogsAntiBan();
-                          ShowFlashShieldAlert([NSString stringWithFormat:@"ANTI-BAN SYNCED (%d/8)", n]);
+                          ShowMamaHalaAlert([NSString stringWithFormat:@"ANTI-BAN SYNCED (%d/8)", n]);
                       }
                   }
                   ImGui::EndChild();
@@ -628,166 +571,282 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 5. دۆزینەوەی گۆڕاوە سەرەکییەکان و بەستنەوەیان بە مینۆی MAMAHALA
-          bool_vars, float_vars = set(), set()
-          for target_file in ("metalbiew.mm", "ESP/PubgLoad.mm", "ESP/Includes.h"):
-              p = os.path.join(engine_dir, target_file)
-              if os.path.exists(p):
-                  with open(p, "r", errors="ignore") as f:
-                      c = f.read()
-                  for m in re.finditer(r"^(?:static\s+)?bool\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c, re.MULTILINE):
-                      bool_vars.add(m.group(1))
-                  for m in re.finditer(r"^(?:static\s+)?float\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;)", c, re.MULTILINE):
-                      float_vars.add(m.group(1))
+          # 5. نوێکردنەوەی PubgLoad.mm بۆ بەکارهێنانی لۆگۆی IMG_5339.JPG و ناوی MAMAHALA
+          pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
+          if os.path.exists(pubg_load_path):
+              new_pubg_load = '''#import "PubgLoad.h"
+          #import "metalbiew.h"
+          #import "mahoa.h"
+          #import "Flash47Bypass.h"
+          extern bool MenDeal;
 
-          sync_lines = ["static inline void SyncMamaHalaToEngine() {"]
-          bool_rules = [
-              (r"(esp|draw|master)", "g_MHConfig.espEnable"),
-              (r"box", "g_MHConfig.espBox"),
-              (r"(skel|bone)", "g_MHConfig.espSkeleton"),
-              (r"line", "g_MHConfig.espLine"),
-              (r"(health|hp)", "g_MHConfig.espHealth"),
-              (r"(name|team)", "g_MHConfig.espNameTeam"),
-              (r"dist", "g_MHConfig.espDistance"),
-              (r"(360|alert|arrow)", "g_MHConfig.espAlert360"),
-              (r"(veh|car)", "g_MHConfig.espVehicles"),
-              (r"(item|loot|weapon)", "g_MHConfig.espItems"),
-              (r"(vis|sight)", "g_MHConfig.lineOfSight"),
-              (r"(aimbot|touchaim)", "g_MHConfig.safeAimbot"),
-              (r"fly", "g_MHConfig.vipFullFly"),
-              (r"speed", "g_MHConfig.vipSuperSpeed"),
-              (r"jump", "g_MHConfig.vipHighJump"),
-              (r"magic", "g_MHConfig.vipMagicBullet"),
-              (r"silent", "g_MHConfig.vipSilentAim"),
-              (r"recoil", "g_MHConfig.vipNoRecoil"),
-              (r"(fastbullet|instant)", "g_MHConfig.vipFastBullet"),
-              (r"crosshair", "g_MHConfig.vipSmallCross"),
-              (r"(grass|fog)", "g_MHConfig.vipNoGrassFog"),
-              (r"(sky|night)", "g_MHConfig.vipBlackSky"),
-              (r"ipad", "g_MHConfig.vipIpadView"),
-          ]
-          for v in sorted(bool_vars):
-              if v in ("g_MenuOpen", "g_IsFlashTarget"):
-                  continue
-              vl = v.lower()
-              for pat, src in bool_rules:
-                  if re.search(pat, vl):
-                      sync_lines.append(f"    {v} = {src};")
-                      break
+          @interface ImGuiLoad()
+          @property (nonatomic, strong) metalbiew *vna;
+          @end
 
-          for v in sorted(float_vars):
-              vl = v.lower()
-              if "fov" in vl and "ipad" not in vl:
-                  sync_lines.append(f"    {v} = g_MHConfig.aimFov;")
-              elif "smooth" in vl:
-                  sync_lines.append(f"    {v} = g_MHConfig.aimSmooth;")
-              elif "ipad" in vl:
-                  sync_lines.append(f"    {v} = g_MHConfig.ipadFov;")
-              elif "fly" in vl:
-                  sync_lines.append(f"    {v} = g_MHConfig.flyHeight;")
-              elif "speed" in vl:
-                  sync_lines.append(f"    {v} = g_MHConfig.speedValue;")
-          sync_lines.append("}\n")
-          sync_func_code = "\n".join(sync_lines)
+          @implementation ImGuiLoad
+          static UIImageView *iconImageView;
 
-          # فەنکشنی گۆڕینی ناوەکان بەبێ تێکدانی ڕێچکەی #import و #include
+          + (void)load {
+              ApplyFlashAnogsAntiBan();
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  ApplyFlashAnogsAntiBan();
+                  [[self share] initTapGes];
+              });
+          }
+
+          + (instancetype)share {
+              static ImGuiLoad *tool;
+              static dispatch_once_t onceToken;
+              dispatch_once(&onceToken, ^{
+                  tool = [[ImGuiLoad alloc] init];
+              });
+              return tool;
+          }
+
+          - (void)initTapGes {
+              if (iconImageView) return;
+              UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
+              if (!keyWin) {
+                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                      if (scene.activationState == UISceneActivationStateForegroundActive) {
+                          for (UIWindow *w in scene.windows) {
+                              if (w.isKeyWindow) { keyWin = w; break; }
+                          }
+                      }
+                  }
+              }
+              if (!keyWin) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      [self initTapGes];
+                  });
+                  return;
+              }
+
+              iconImageView = [[UIImageView alloc] initWithFrame:CGRectMake(24, 110, 52, 52)];
+              NSData *imageData = [NSData dataWithBytes:g_FlashLogoData length:g_FlashLogoSize];
+              UIImage *image = [UIImage imageWithData:imageData];
+              iconImageView.layer.cornerRadius = 26.0;
+              iconImageView.layer.masksToBounds = YES;
+              iconImageView.layer.borderWidth = 2.0;
+              iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
+              iconImageView.contentMode = UIViewContentModeScaleAspectFill;
+              iconImageView.image = image;
+              iconImageView.userInteractionEnabled = YES;
+              [iconImageView addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)]];
+              [iconImageView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(show)]];
+              [keyWin addSubview:iconImageView];
+          }
+
+          - (void)show {
+              if (!_vna) {
+                  _vna = [[metalbiew alloc] init];
+              }
+              if (MenDeal == true) {
+                  MenDeal = false;
+                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
+              } else {
+                  MenDeal = true;
+                  iconImageView.layer.borderColor = [UIColor colorWithRed:1.0 green:0.18 blue:0.38 alpha:1.0].CGColor;
+                  UIViewController *rootVC = [UIApplication sharedApplication].keyWindow.rootViewController;
+                  if (rootVC && _vna.view.superview != rootVC.view) {
+                      [rootVC.view addSubview:_vna.view];
+                  }
+              }
+          }
+
+          - (void)handlePan:(UIPanGestureRecognizer *)gesture {
+              CGPoint translation = [gesture translationInView:iconImageView.superview];
+              CGPoint newCenter = CGPointMake(iconImageView.center.x + translation.x, iconImageView.center.y + translation.y);
+              CGRect superviewBounds = iconImageView.superview.bounds;
+              CGFloat halfW = iconImageView.bounds.size.width / 2.0;
+              CGFloat halfH = iconImageView.bounds.size.height / 2.0;
+              newCenter.x = MAX(halfW, MIN(newCenter.x, superviewBounds.size.width - halfW));
+              newCenter.y = MAX(halfH, MIN(newCenter.y, superviewBounds.size.height - halfH));
+              iconImageView.center = newCenter;
+              [gesture setTranslation:CGPointZero inView:iconImageView.superview];
+          }
+          @end
+          '''
+              with open(pubg_load_path, "w") as f:
+                  f.write(new_pubg_load)
+
+          # 6. نوێکردنەوەی metalbiew.mm بە ئۆفسێتەکانی فلاش 4.7.0 + مینۆی تەکنەلۆجی + چالاککردنی VIP Fly & Speed
+          mb_path = os.path.join(engine_dir, "metalbiew.mm")
+          with open(mb_path, "r", errors="ignore") as f:
+              mb = f.read()
+
+          # زیادکردنی هێدەرەکانی MAMAHALA و ناساندنی پێشوەختەی isInsideFOV
+          inject_top = '''#import "ESP/Flash47Bypass.h"
+          #import "ESP/MamaHalaMenu.h"
+          typedef uintptr_t kaddr;
+          bool isInsideFOV(int x, int y);
+          '''
+          mb = inject_top + mb
+
+          # چاککردنی هەڵەکانی SDK 4.7
+          mb = mb.replace("bEnableFading", "bAlwaysRelevant")
+          mb = mb.replace("->HP", "->Health")
+
+          # زیادکردنی مەودای پیتەکانی کوردی سۆرانی بۆ فۆنتی ImGui
+          mb = mb.replace(
+              "io.Fonts->GetGlyphRangesVietnamese()",
+              "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
+          )
+
+          # بەستنەوەی هەموو دوگمە و سلایدەرەکانی مینۆ نوێیەکە بە گۆڕاوەکانی ناو metalbiew.mm
+          sync_block = '''
+              static id<MTLTexture> s_mhLogoTex = nil;
+              if (!s_mhLogoTex && self.device) {
+                  s_mhLogoTex = CreateTextureFromMemory(self.device, g_FlashLogoData, g_FlashLogoSize);
+              }
+              ESPPlayer = g_MHConfig.espEnable;
+              Config.ESPMenu.Enemies = g_MHConfig.espEnemies;
+              Config.ESPMenu.Box = g_MHConfig.espBox;
+              Config.ESPMenu.Skeleton = g_MHConfig.espSkeleton;
+              Config.ESPMenu.Line = g_MHConfig.espLine;
+              Config.ESPMenu.Health = g_MHConfig.espHealth;
+              Config.ESPMenu.Name = g_MHConfig.espName;
+              Config.ESPMenu.TeamID = g_MHConfig.espTeamID;
+              Config.ESPMenu.Distance = g_MHConfig.espDistance;
+              Config.ESPMenu.Weapon = g_MHConfig.espWeapon;
+              Config.ESPMenu.Alert = g_MHConfig.espAlert360;
+              Config.ESPMenu.GrenadeWarning = g_MHConfig.espGrenade;
+              Config.ESPMenu.HideBot = g_MHConfig.ignoreBot;
+              isAimvisual = g_MHConfig.lineOfSight;
+              preferences.Config.SilentAim.AimBot = g_MHConfig.safeAimbot;
+              ShowFov = g_MHConfig.showFov;
+              preferences.Config.SilentAim.Fov = g_MHConfig.aimFov;
+              AimBotSpeed = g_MHConfig.aimSmooth;
+              Crosshair = g_MHConfig.vipNoRecoil;
+              preferences.Config.SilentAim.Prediction = g_MHConfig.vipPrediction;
+              WideView = g_MHConfig.vipIpadView;
+              WideValue = g_MHConfig.ipadFov;
+              RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
+          '''
+
+          # لابردنی تەواوی مینۆ کۆنەکەی DUCK-IOS و دانانی مینۆی نوێی MAMAHALA
+          old_menu_start = mb.find('if (MenDeal == true)\n{')
+          if old_menu_start == -1:
+              old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
+          old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
+          if old_menu_start != -1 and old_menu_end != -1:
+              mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
+          else:
+              mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
+
+          # جێگیرکردنی ئۆفسێتە پشتڕاستکراوەکانی پۆبجی فلاش 4.7.0 (com.tencent.igfit) لە obbbbl() و GetGNames()
+          new_obbbbl = '''long obbbbl() {
+              NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
+              if ([BundID isEqualToString:@"com.tencent.igfit"]) {
+                  return getRealOffset(0x10ADAB470);
+              }
+              return 0;
+          }'''
+          mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
+
+          new_gnames = '''TNameEntryArray *GetGNames() {
+              NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
+              if ([BundID isEqualToString:@"com.tencent.igfit"]) {
+                  return ((TNameEntryArray *(*)()) ((unsigned long)Get_module_base() + 0x105395D00))();
+              }
+              return 0;
+          }'''
+          mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
+
+          # سەیفکردنی getActors() بۆ ڕێگریکردن لە کراشی ئارێی قفڵکراوی 4.7.0
+          safe_get_actors = '''std::vector<AActor *> getActors() {
+              return std::vector<AActor *>();
+          }'''
+          mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
+
+          # جێبەجێکردنی فڕین (Full Fly)، سورعەت (Super Speed)، بازدانی بەرز و خێرایی سەیارە لەناو RenderESP
+          vip_powers_code = '''if (localPlayer) {
+                          if (localPlayer->CharacterMovement) {
+                              if (g_MHConfig.vipFullFly) {
+                                  localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Flying;
+                                  localPlayer->CharacterMovement->MaxFlySpeed = g_MHConfig.flySpeed;
+                                  localPlayer->CharacterMovement->GravityScale = 0.0f;
+                              } else {
+                                  if (localPlayer->CharacterMovement->MovementMode == EMovementMode::MOVE_Flying) {
+                                      localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Walking;
+                                  }
+                                  localPlayer->CharacterMovement->GravityScale = 1.0f;
+                              }
+                              if (g_MHConfig.vipSuperSpeed) {
+                                  localPlayer->CharacterMovement->MaxWalkSpeed = 600.0f * g_MHConfig.speedMult;
+                                  localPlayer->CharacterMovement->MaxWalkSpeedCrouched = 350.0f * g_MHConfig.speedMult;
+                                  localPlayer->CharacterMovement->MaxAcceleration = 2048.0f * g_MHConfig.speedMult;
+                              } else {
+                                  localPlayer->CharacterMovement->MaxWalkSpeed = 600.0f;
+                                  localPlayer->CharacterMovement->MaxWalkSpeedCrouched = 350.0f;
+                                  localPlayer->CharacterMovement->MaxAcceleration = 2048.0f;
+                              }
+                              localPlayer->CharacterMovement->JumpZVelocity = g_MHConfig.vipHighJump ? 920.0f : 420.0f;
+                          }
+                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && localPlayer->CurrentVehicle->RootComponent) {
+                              FVector fwd = localPlayer->CurrentVehicle->GetActorForwardVector();
+                              FVector vel = localPlayer->CurrentVehicle->RootComponent->ComponentVelocity;
+                              if (vel.X * vel.X + vel.Y * vel.Y > 10000.0f) {
+                                  localPlayer->CurrentVehicle->RootComponent->ComponentVelocity = FVector(fwd.X * 3600.0f, fwd.Y * 3600.0f, vel.Z);
+                              }
+                          }
+          '''
+          mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
+
+          with open(mb_path, "w") as f:
+              f.write(mb)
+
+          # 7. گۆڕینی هەموو ناوەکان لە فایلەکانی پڕۆژەکەدا بۆ MAMAHALA
           def rebrand_line(line):
-              stripped = line.lstrip()
-              if stripped.startswith(("#import", "#include")):
+              if line.lstrip().startswith(("#import", "#include")):
                   return line
               def repl(m):
                   lit = m.group(0)
-                  if any(skip in lit for skip in ("/Script/", "com.tencent", "anogs", "ShadowTracker", ".png", ".jpg", ".dylib", ".h\"", ".hpp\"")):
+                  if any(skip in lit for skip in ("/Script/", "com.tencent", "anogs", "ShadowTracker", ".png", ".jpg", ".dylib", ".ttc", "ENGINE.ini")):
                       return lit
                   lit = re.sub(r"https?://t\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
                   lit = re.sub(r"\bt\.me/[A-Za-z0-9_]+", "MAMAHALA", lit, flags=re.IGNORECASE)
                   lit = re.sub(r"@[A-Za-z0-9_]{3,}", "@MAMAHALA", lit)
-                  lit = re.sub(r"\b(no\s*crash|mueller|authcheatbot|engine)\b", "MAMAHALA", lit, flags=re.IGNORECASE)
+                  lit = re.sub(r"\b(duck-ios|duck_menu|duck|no\s*crash|mueller|authcheatbot)\b", "MAMAHALA", lit, flags=re.IGNORECASE)
                   return lit
               return re.sub(r'(@?"(?:\\.|[^"\\])*")', repl, line)
 
-          # 6. نوێکردنەوەی هەموو فایلەکان بە ئۆفسێتەکانی فلاش 4.7.0 + فۆنتی کوردی + گۆڕینی ناوەکان بۆ MAMAHALA
           for root, _, files in os.walk(engine_dir):
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       continue
+                  if fname in ("Flash47Bypass.h", "MamaHalaMenu.h", "KurdishShaper.h", "FlashLogo.h", "PubgLoad.mm"):
+                      continue
                   fpath = os.path.join(root, fname)
                   with open(fpath, "r", errors="ignore") as f:
                       txt = f.read()
-                  orig = txt
-
-                  if fname not in ("Flash47Bypass.h", "MamaHalaMenu.h", "KurdishShaper.h", "FlashLogo.h"):
-                      txt = "\n".join(rebrand_line(ln) for ln in txt.splitlines())
-
-                  txt = re.sub(r"0x10A[DF][0-9A-Fa-f]{5}", "0x10ADAB470", txt) # GUObjectArray
-                  txt = re.sub(r"0x105[235][0-9A-Fa-f]{5}", "0x105395D00", txt) # GName Function
-                  txt = re.sub(r"0x102[12][0-9A-Fa-f]{5}", "0x10223C1A4", txt) # GWorld Function
-                  txt = re.sub(r"0x1065[0-9A-Fa-f]{5}", "0x10652B208", txt) # ActorArray Decry
-
-                  txt = txt.replace("bEnableFading", "bAlwaysRelevant")
-                  txt = txt.replace("->HP", "->Health")
-
-                  txt = txt.replace(
-                      "io.Fonts->GetGlyphRangesDefault()",
-                      "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
-                  )
-
-                  if fname in ("metalbiew.mm", "PubgLoad.mm"):
-                      header_inject = '#import <Foundation/Foundation.h>\n#import "ESP/Flash47Bypass.h"\n#import "ESP/MamaHalaMenu.h"\n'
-                      if "Flash47Bypass.h" not in txt:
-                          txt = header_inject + txt
-                      txt = re.sub(r"\b(MenDeal|showMenu|isShowMenu|bShowMenu)\b", "g_MenuOpen", txt)
-
-                  if fname == "metalbiew.mm":
-                      txt = re.sub(r'\bImGui::Begin\s*\(', '(false && ImGui::Begin(', txt)
-                      txt = txt.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n    SyncMamaHalaToEngine();\n    RenderMamaHalaTechMenu();")
-                      idx = txt.find("ImGui::NewFrame();")
-                      if idx != -1:
-                          func_start = txt.rfind("\n-", 0, idx)
-                          if func_start == -1:
-                              func_start = txt.rfind("\nvoid ", 0, idx)
-                          if func_start != -1:
-                              txt = txt[:func_start] + "\n" + sync_func_code + txt[func_start:]
-
-                  if txt != orig:
+                  new_txt = "\n".join(rebrand_line(ln) for ln in txt.splitlines())
+                  if new_txt != txt:
                       with open(fpath, "w") as f:
-                          f.write(txt)
+                          f.write(new_txt)
 
-          # 7. فایلی دەستپێکردنی خێرای ئەنتی-بان و دوگمەی لۆگۆ
-          init_mm = '''#import <Foundation/Foundation.h>
-          #import "ESP/Flash47Bypass.h"
-          #import "ESP/MamaHalaMenu.h"
+          # 8. نوێکردنەوەی Makefile (لابردنی /home/gao/theos) و control و MAMAHALA.plist
+          mk_content = '''THEOS ?= $(HOME)/theos
+          ARCHS = arm64
+          DEBUG = 0
+          FINALPACKAGE = 1
+          FOR_RELEASE = 1
+          include $(THEOS)/makefiles/common.mk
 
-          __attribute__((constructor))
-          static void MamaHalaFlash47Entry() {
-              ApplyFlashAnogsAntiBan();
-              [MamaHalaFloatingToggle installToggleButton];
-          }
+          TWEAK_NAME = MAMAHALA
+
+          MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
+          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
+          MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
+          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) $(wildcard SDK/*.cpp) $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
+
+          include $(THEOS_MAKE_PATH)/tweak.mk
           '''
-          with open(os.path.join(engine_dir, "MamaHalaInit.mm"), "w") as out:
-              out.write(init_mm)
+          with open(os.path.join(engine_dir, "Makefile"), "w") as f:
+              f.write(mk_content)
 
-          # 8. گۆڕینی تەواوی ناوی پڕۆژە لە Makefile و control و plist بۆ MAMAHALA
-          mk_path = os.path.join(engine_dir, "Makefile")
-          if os.path.exists(mk_path):
-              with open(mk_path, "r") as f:
-                  mk = f.read()
-              m = re.search(r"TWEAK_NAME\s*=\s*(\S+)", mk)
-              old_name = m.group(1) if m else "ENGINE"
-              mk = re.sub(r"TWEAK_NAME\s*=\s*\S+", "TWEAK_NAME = MAMAHALA", mk)
-              for suffix in ("_FILES", "_FRAMEWORKS", "_CFLAGS", "_CCFLAGS", "_LDFLAGS", "_OBJ_FILES"):
-                  mk = mk.replace(f"{old_name}{suffix}", f"MAMAHALA{suffix}")
-              if "MamaHalaInit.mm" not in mk:
-                  mk = re.sub(r"(MAMAHALA_FILES\s*=.*)", r"\1 MamaHalaInit.mm", mk, count=1)
-              mk = "ARCHS = arm64\n" + mk
-              mk += "\nMAMAHALA_CFLAGS += -ISDK -Wno-everything\n"
-              mk += "MAMAHALA_CCFLAGS += -std=c++17 -ISDK -Wno-everything\n"
-              mk += "MAMAHALA_FRAMEWORKS += UIKit Foundation Metal MetalKit QuartzCore CoreGraphics Security SystemConfiguration\n"
-              with open(mk_path, "w") as f:
-                  f.write(mk)
-
-          ctrl_path = os.path.join(engine_dir, "control")
-          with open(ctrl_path, "w") as f:
+          with open(os.path.join(engine_dir, "control"), "w") as f:
               f.write("Package: com.mamahala.flash47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP FLASH 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
 
           for old_plist in glob.glob(os.path.join(engine_dir, "*.plist")):
@@ -795,16 +854,15 @@ jobs:
           with open(os.path.join(engine_dir, "MAMAHALA.plist"), "w") as f:
               f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
 
-          print("All names rebranded to MAMAHALA successfully.")
+          print("MAMAHALA Flash 4.7 configured cleanly.")
           EOF
           python3 configure_flash.py
 
       - name: Compile MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
-          export ARCHS=arm64
           cd work_dir/ENGINE
-          make -j4 || make
+          make -j4
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
 
