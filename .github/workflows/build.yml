@@ -21,12 +21,13 @@ jobs:
           rm -rf $THEOS/sdks
           git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
 
-      - name: Extract Project & MUELLER SDK 4.7
+      - name: Extract Project & MUELLER SDK 4.7 (Preserve Folder Structure)
         run: |
           unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
           mkdir -p work_dir/ENGINE/SDK
           unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
-          find sdk_tmp -type f \( -name "*.hpp" -o -name "*.h" \) -exec cp -f {} work_dir/ENGINE/SDK/ \;
+          SDK_HPP_DIR=$(dirname $(find sdk_tmp -name "SDK.hpp" | head -n 1))
+          cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
       - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
@@ -449,7 +450,6 @@ jobs:
                   ImVec2 wp = ImGui::GetWindowPos();
                   ImVec2 ws = ImGui::GetWindowSize();
 
-                  // گۆشە تەکنەلۆجییە نیۆنەکان (Cyber HUD Corners)
                   ImU32 cyanCol = IM_COL32(0, 240, 255, 255);
                   ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
                   float br = 18.0f;
@@ -485,7 +485,6 @@ jobs:
                   }
                   ImGui::Spacing();
 
-                  // دوو دوگمەی هەڵبژاردنی بەشەکان (SAFE PLAY و VIP FULL)
                   float tabW = (ws.x - 32.0f) * 0.5f;
                   ImVec4 safeCol = ImVec4(0.05f, 0.95f, 0.62f, 1.0f);
                   ImVec4 vipCol  = ImVec4(1.00f, 0.22f, 0.45f, 1.0f);
@@ -676,7 +675,6 @@ jobs:
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
 
-          # زیادکردنی هێدەرەکانی MAMAHALA و ناساندنی پێشوەختەی isInsideFOV
           inject_top = '''#import "ESP/Flash47Bypass.h"
           #import "ESP/MamaHalaMenu.h"
           typedef uintptr_t kaddr;
@@ -684,17 +682,14 @@ jobs:
           '''
           mb = inject_top + mb
 
-          # چاککردنی هەڵەکانی SDK 4.7
           mb = mb.replace("bEnableFading", "bAlwaysRelevant")
           mb = mb.replace("->HP", "->Health")
 
-          # زیادکردنی مەودای پیتەکانی کوردی سۆرانی بۆ فۆنتی ImGui
           mb = mb.replace(
               "io.Fonts->GetGlyphRangesVietnamese()",
               "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
           )
 
-          # بەستنەوەی هەموو دوگمە و سلایدەرەکانی مینۆ نوێیەکە بە گۆڕاوەکانی ناو metalbiew.mm
           sync_block = '''
               static id<MTLTexture> s_mhLogoTex = nil;
               if (!s_mhLogoTex && self.device) {
@@ -725,7 +720,6 @@ jobs:
               RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
           '''
 
-          # لابردنی تەواوی مینۆ کۆنەکەی DUCK-IOS و دانانی مینۆی نوێی MAMAHALA
           old_menu_start = mb.find('if (MenDeal == true)\n{')
           if old_menu_start == -1:
               old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
@@ -735,7 +729,6 @@ jobs:
           else:
               mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
 
-          # جێگیرکردنی ئۆفسێتە پشتڕاستکراوەکانی پۆبجی فلاش 4.7.0 (com.tencent.igfit) لە obbbbl() و GetGNames()
           new_obbbbl = '''long obbbbl() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
@@ -754,13 +747,11 @@ jobs:
           }'''
           mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
 
-          # سەیفکردنی getActors() بۆ ڕێگریکردن لە کراشی ئارێی قفڵکراوی 4.7.0
           safe_get_actors = '''std::vector<AActor *> getActors() {
               return std::vector<AActor *>();
           }'''
           mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
 
-          # جێبەجێکردنی فڕین (Full Fly)، سورعەت (Super Speed)، بازدانی بەرز و خێرایی سەیارە لەناو RenderESP
           vip_powers_code = '''if (localPlayer) {
                           if (localPlayer->CharacterMovement) {
                               if (g_MHConfig.vipFullFly) {
@@ -826,8 +817,11 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(new_txt)
 
-          # 8. نوێکردنەوەی Makefile (لابردنی /home/gao/theos) و control و MAMAHALA.plist
-          mk_content = '''THEOS ?= $(HOME)/theos
+          # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK
+          sdk_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)]
+          sdk_files_str = " ".join(sdk_cpps)
+
+          mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
           DEBUG = 0
           FINALPACKAGE = 1
@@ -839,7 +833,7 @@ jobs:
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
           MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
-          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) $(wildcard SDK/*.cpp) $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
+          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
           '''
