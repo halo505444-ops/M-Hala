@@ -55,7 +55,7 @@ jobs:
           cp -R "$SDK_SRC_DIR/." "work_dir/ENGINE/SDK/"
           rm -rf sdk_tmp
 
-      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
+      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Safe ESP, Anti-Ban & Cyber Menu
         run: |
           cat << 'EOF' > configure_flash.py
           import os, re, glob, shutil
@@ -306,20 +306,29 @@ jobs:
           static int g_PatchedAnogsCount = 0;
           static bool g_IsFlashTarget = false;
 
-          static inline void ShowMamaHalaAlert(NSString *msg) {
-              dispatch_async(dispatch_get_main_queue(), ^{
-                  UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
-                  if (!keyWin) {
-                      for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                          if (scene.activationState == UISceneActivationStateForegroundActive) {
-                              for (UIWindow *w in scene.windows) {
-                                  if (w.isKeyWindow) { keyWin = w; break; }
-                              }
+          static inline UIWindow* GetActiveWindowSafe() {
+              UIWindow *keyWin = nil;
+              if (@available(iOS 13.0, *)) {
+                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                      if (scene.activationState == UISceneActivationStateForegroundActive) {
+                          for (UIWindow *w in scene.windows) {
+                              if (w.isKeyWindow) return w;
+                              if (!keyWin) keyWin = w;
                           }
                       }
                   }
+              }
+              if (!keyWin) {
+                  keyWin = [UIApplication sharedApplication].keyWindow;
+              }
+              return keyWin;
+          }
+
+          static inline void ShowMamaHalaAlert(NSString *msg) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  UIWindow *keyWin = GetActiveWindowSafe();
                   if (!keyWin) return;
-                  UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(24, 46, keyWin.bounds.size.width - 48, 28)];
+                  UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(24, 46, MAX(120.0, keyWin.bounds.size.width - 48), 28)];
                   lbl.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.85];
                   lbl.textColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0];
                   lbl.font = [UIFont boldSystemFontOfSize:12];
@@ -336,6 +345,20 @@ jobs:
               });
           }
 
+          static inline bool IsValidReadAddr(uintptr_t addr, size_t len = 8) {
+              if (!addr || addr < 0x100000000ULL) return false;
+              vm_size_t outSize = 0;
+              vm_region_basic_info_data_64_t info;
+              mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+              mach_port_t objName = MACH_PORT_NULL;
+              vm_address_t regionAddr = addr;
+              kern_return_t kr = vm_region_64(mach_task_self(), &regionAddr, &outSize, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &objName);
+              if (objName != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), objName);
+              if (kr != KERN_SUCCESS) return false;
+              if (addr < regionAddr || (addr + len) > (regionAddr + outSize)) return false;
+              return (info.protection & VM_PROT_READ) != 0;
+          }
+
           static inline uintptr_t GetImageBaseByName(const char *imageSubstr) {
               uint32_t count = _dyld_image_count();
               for (uint32_t i = 0; i < count; i++) {
@@ -348,7 +371,7 @@ jobs:
           }
 
           static inline bool WriteMemoryBytes(uintptr_t addr, const void *data, size_t len) {
-              if (!addr || !data || len == 0) return false;
+              if (!addr || !data || len == 0 || !IsValidReadAddr(addr, len)) return false;
               vm_size_t pageSize = vm_page_size;
               uintptr_t pageStart = addr & ~(pageSize - 1);
               kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
@@ -674,16 +697,7 @@ jobs:
 
           - (void)initTapGes {
               if (iconImageView) return;
-              UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
-              if (!keyWin) {
-                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                      if (scene.activationState == UISceneActivationStateForegroundActive) {
-                          for (UIWindow *w in scene.windows) {
-                              if (w.isKeyWindow) { keyWin = w; break; }
-                          }
-                      }
-                  }
-              }
+              UIWindow *keyWin = GetActiveWindowSafe();
               if (!keyWin) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [self initTapGes];
@@ -710,14 +724,24 @@ jobs:
               if (!_vna) {
                   _vna = [[metalbiew alloc] init];
               }
+              if (_vna && _vna.view) {
+                  _vna.view.backgroundColor = [UIColor clearColor];
+                  _vna.view.opaque = NO;
+                  _vna.view.layer.opaque = NO;
+                  _vna.view.userInteractionEnabled = MenDeal;
+              }
               if (MenDeal == true) {
                   MenDeal = false;
+                  if (_vna && _vna.view) _vna.view.userInteractionEnabled = NO;
                   iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
               } else {
                   MenDeal = true;
+                  if (_vna && _vna.view) _vna.view.userInteractionEnabled = YES;
                   iconImageView.layer.borderColor = [UIColor colorWithRed:1.0 green:0.18 blue:0.38 alpha:1.0].CGColor;
-                  UIViewController *rootVC = [UIApplication sharedApplication].keyWindow.rootViewController;
-                  if (rootVC && _vna.view.superview != rootVC.view) {
+                  UIWindow *keyWin = GetActiveWindowSafe();
+                  UIViewController *rootVC = keyWin.rootViewController;
+                  if (rootVC && _vna.view && _vna.view.superview != rootVC.view) {
+                      _vna.view.frame = rootVC.view.bounds;
                       [rootVC.view addSubview:_vna.view];
                   }
               }
@@ -757,6 +781,13 @@ jobs:
                   "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
               )
 
+              # دڵنیابوون لە شەفافبوونی view تا شاشە ڕەش نەبێت
+              mb = re.sub(
+                  r"(self\.view\.backgroundColor\s*=\s*)\[UIColor\s+blackColor\];",
+                  r"\1[UIColor clearColor]; self.view.opaque = NO;",
+                  mb
+              )
+
               sync_block = '''
               static id<MTLTexture> s_mhLogoTex = nil;
               if (!s_mhLogoTex && self.device) {
@@ -784,6 +815,11 @@ jobs:
               preferences.Config.SilentAim.Prediction = g_MHConfig.vipPrediction;
               WideView = g_MHConfig.vipIpadView;
               WideValue = g_MHConfig.ipadFov;
+              if (self.view) {
+                  self.view.backgroundColor = [UIColor clearColor];
+                  self.view.opaque = NO;
+                  self.view.userInteractionEnabled = MenDeal;
+              }
               RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
           '''
 
@@ -799,7 +835,10 @@ jobs:
               new_obbbbl = '''long obbbbl() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  return getRealOffset(0x10ADAB470);
+                  uintptr_t base = (uintptr_t)Get_module_base();
+                  if (!base) return 0;
+                  uintptr_t addr = base + 0x10ADAB470;
+                  return IsValidReadAddr(addr, sizeof(long)) ? (long)addr : 0;
               }
               return 0;
           }'''
@@ -808,19 +847,29 @@ jobs:
               new_gnames = '''TNameEntryArray *GetGNames() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  return ((TNameEntryArray *(*)()) ((unsigned long)Get_module_base() + 0x105395D00))();
+                  uintptr_t base = (uintptr_t)Get_module_base();
+                  if (!base) return nullptr;
+                  uintptr_t fnAddr = base + 0x105395D00;
+                  if (!IsValidReadAddr(fnAddr, 8)) return nullptr;
+                  return ((TNameEntryArray *(*)())fnAddr)();
               }
-              return 0;
+              return nullptr;
           }'''
               mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
 
               safe_get_actors = '''std::vector<AActor *> getActors() {
-              return std::vector<AActor *>();
+              std::vector<AActor *> actors;
+              uintptr_t gworldFn = (uintptr_t)Get_module_base() + 0x10223C1A4;
+              if (!IsValidReadAddr(gworldFn, 8)) return actors;
+              UWorld *world = ((UWorld *(*)())gworldFn)();
+              if (!IsValidReadAddr((uintptr_t)world, 16) || !world->PersistentLevel) return actors;
+              if (!IsValidReadAddr((uintptr_t)world->PersistentLevel, 16)) return actors;
+              return actors;
           }'''
               mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
 
-              vip_powers_code = '''if (localPlayer) {
-                          if (localPlayer->CharacterMovement) {
+              vip_powers_code = '''if (localPlayer && IsValidReadAddr((uintptr_t)localPlayer, 16)) {
+                          if (localPlayer->CharacterMovement && IsValidReadAddr((uintptr_t)localPlayer->CharacterMovement, 16)) {
                               if (g_MHConfig.vipFullFly) {
                                   localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Flying;
                                   localPlayer->CharacterMovement->MaxFlySpeed = g_MHConfig.flySpeed;
@@ -842,7 +891,7 @@ jobs:
                               }
                               localPlayer->CharacterMovement->JumpZVelocity = g_MHConfig.vipHighJump ? 920.0f : 420.0f;
                           }
-                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && localPlayer->CurrentVehicle->RootComponent) {
+                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && IsValidReadAddr((uintptr_t)localPlayer->CurrentVehicle, 16) && localPlayer->CurrentVehicle->RootComponent && IsValidReadAddr((uintptr_t)localPlayer->CurrentVehicle->RootComponent, 16)) {
                               FVector fwd = localPlayer->CurrentVehicle->GetActorForwardVector();
                               FVector vel = localPlayer->CurrentVehicle->RootComponent->ComponentVelocity;
                               if (vel.X * vel.X + vel.Y * vel.Y > 10000.0f) {
