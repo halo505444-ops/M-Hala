@@ -30,10 +30,8 @@ jobs:
           unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
           unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
 
-          # لابردنی فایلە زیادەکانی macOS وەک __MACOSX
           rm -rf sdk_tmp/__MACOSX work_dir/__MACOSX
 
-          # دۆزینەوەی فۆڵدەری سەرەکی SDK ئەگەر لەناو ژێر-فۆڵدەردا بێت
           SDK_SRC_DIR="sdk_tmp"
           SUB_COUNT=$(find sdk_tmp -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
           FIRST_ENTRY=$(find sdk_tmp -mindepth 1 -maxdepth 1 | head -n 1)
@@ -49,11 +47,54 @@ jobs:
       - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
         run: |
           cat << 'EOF' > configure_flash.py
-          import os, re, glob
+          import os, re, glob, shutil
 
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
+          sdk_dir = os.path.join(engine_dir, "SDK")
+          auth_dir = os.path.join(engine_dir, "authcheatbot")
           os.makedirs(esp_dir, exist_ok=True)
+          os.makedirs(sdk_dir, exist_ok=True)
+
+          # دڵنیابوون لە بوونی SDK.hpp لە شوێنە پێویستەکان
+          sdk_hpp_found = None
+          for root, _, files in os.walk(engine_dir):
+              if "SDK.hpp" in files:
+                  sdk_hpp_found = os.path.join(root, "SDK.hpp")
+                  break
+
+          if sdk_hpp_found:
+              target_engine_sdk_hpp = os.path.join(engine_dir, "SDK.hpp")
+              target_sdk_sub_hpp = os.path.join(sdk_dir, "SDK.hpp")
+              if os.path.abspath(sdk_hpp_found) != os.path.abspath(target_engine_sdk_hpp):
+                  shutil.copy2(sdk_hpp_found, target_engine_sdk_hpp)
+              if not os.path.exists(target_sdk_sub_hpp):
+                  shutil.copy2(sdk_hpp_found, target_sdk_sub_hpp)
+
+          # چاککردنی ڕێڕەوی ../SDK.hpp و SDK.hpp لە هەموو فایلەکانی کۆددا
+          for root, _, files in os.walk(engine_dir):
+              for fname in files:
+                  if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
+                      fpath = os.path.join(root, fname)
+                      with open(fpath, "r", errors="ignore") as f:
+                          content = f.read()
+                      updated = content.replace('../SDK.hpp', 'SDK.hpp')
+                      if updated != content:
+                          with open(fpath, "w") as f:
+                              f.write(updated)
+
+          # چاککردنی Reachability.m بۆ گونجان لەگەڵ ARC لە Theos
+          reachability_path = os.path.join(auth_dir, "Reachability.m")
+          if os.path.exists(reachability_path):
+              with open(reachability_path, "r", errors="ignore") as f:
+                  r_txt = f.read()
+              # لابردنی نەدانی nil بە properties لە ARC ئەگەر کێشە دروست بکات
+              r_txt = r_txt.replace("self.reachableBlock          = nil;\n", "")
+              r_txt = r_txt.replace("self.unreachableBlock        = nil;\n", "")
+              r_txt = r_txt.replace("self.reachabilityBlock       = nil;\n", "")
+              r_txt = r_txt.replace("self.reachabilitySerialQueue = nil;\n", "")
+              with open(reachability_path, "w") as f:
+                  f.write(r_txt)
 
           # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
@@ -365,7 +406,6 @@ jobs:
               bool isKurdish      = true;
               int activeTab       = 0;
 
-              // بەشی ١: SAFE PLAY (تەنها شتە سەیفەکان)
               bool espEnable      = true;
               bool espEnemies     = true;
               bool espBox         = true;
@@ -385,7 +425,6 @@ jobs:
               float aimFov        = 110.0f;
               float aimSmooth     = 7.0f;
 
-              // بەشی ٢: VIP FULL (فوول فڕی، سورعەت و هەموو تایبەتمەندییەکان)
               bool vipFullFly     = false;
               float flySpeed      = 600.0f;
               bool vipSuperSpeed  = false;
@@ -858,8 +897,8 @@ jobs:
           TWEAK_NAME = MAMAHALA
 
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
-          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
-          MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
+          MAMAHALA_CCFLAGS = -w -std=c++17 -I. -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
+          MAMAHALA_CFLAGS = -w -fobjc-arc -I. -ISDK -Wno-everything
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
