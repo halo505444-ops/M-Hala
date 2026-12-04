@@ -15,19 +15,22 @@ jobs:
 
       - name: Setup Theos, ldid & iOS SDK
         run: |
+          set -e
           export THEOS=$HOME/theos
           rm -rf "$THEOS"
           git clone --depth=1 --recursive https://github.com/theos/theos.git "$THEOS"
           rm -rf "$THEOS/sdks"
           git clone --depth=1 https://github.com/theos/sdks.git "$THEOS/sdks"
-          brew install ldid || true
+          mkdir -p "$THEOS/bin"
           if ! command -v ldid >/dev/null 2>&1; then
-            mkdir -p "$THEOS/bin"
-            curl -sL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_arm64 -o "$THEOS/bin/ldid" || \
-            curl -sL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o "$THEOS/bin/ldid"
-            chmod +x "$THEOS/bin/ldid"
-            echo "$THEOS/bin" >> "$GITHUB_PATH"
+            brew install ldid || true
           fi
+          if ! command -v ldid >/dev/null 2>&1; then
+            curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_arm64 -o "$THEOS/bin/ldid" || \
+            curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o "$THEOS/bin/ldid"
+            chmod +x "$THEOS/bin/ldid"
+          fi
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
 
       - name: Extract Project & MUELLER SDK 4.7 (Preserve Folder Structure)
         run: |
@@ -65,7 +68,6 @@ jobs:
           os.makedirs(esp_dir, exist_ok=True)
           os.makedirs(sdk_dir, exist_ok=True)
 
-          # دڵنیابوون لە بوونی SDK.hpp لە شوێنە پێویستەکان
           sdk_hpp_found = None
           for root, _, files in os.walk(engine_dir):
               if "SDK.hpp" in files:
@@ -80,7 +82,6 @@ jobs:
               if not os.path.exists(target_sdk_sub_hpp):
                   shutil.copy2(sdk_hpp_found, target_sdk_sub_hpp)
 
-          # چاککردنی ڕێڕەوی ../SDK.hpp و netinet6/in6.h لە فایلەکانی کۆددا (بەبێ دەستکاری ImGui)
           for root, _, files in os.walk(engine_dir):
               if os.path.abspath(root).startswith(os.path.abspath(imgui_dir)):
                   continue
@@ -96,7 +97,6 @@ jobs:
                           with open(fpath, "w") as f:
                               f.write(updated)
 
-          # چاککردنی Reachability.m بۆ گونجان لەگەڵ ARC لە Theos
           reachability_path = os.path.join(auth_dir, "Reachability.m")
           if os.path.exists(reachability_path):
               with open(reachability_path, "r", errors="ignore") as f:
@@ -108,7 +108,6 @@ jobs:
               with open(reachability_path, "w") as f:
                   f.write(r_txt)
 
-          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -131,7 +130,6 @@ jobs:
               else:
                   out.write("static const unsigned char g_FlashLogoData[1] = { 0x00 };\n")
 
-          # 2. چارەسەرکەری پیتە لکاوەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = '''#pragma once
           #include <string>
           #include <vector>
@@ -146,43 +144,43 @@ jobs:
 
           static const std::unordered_map<uint32_t, GlyphForms>& GetKurdishGlyphMap() {
               static const std::unordered_map<uint32_t, GlyphForms> m = {
-                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},  // ئ
-                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}}, // ا
-                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}}, // آ
-                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},  // ب
-                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},  // پ
-                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},  // ت
-                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},  // ج
-                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},  // چ
-                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},  // ح
-                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},  // خ
-                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}}, // د
-                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}}, // ر
-                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}}, // ڕ
-                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}}, // ز
-                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}}, // ژ
-                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},  // س
-                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},  // ش
-                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},  // ع
-                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},  // غ
-                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},  // ف
-                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},  // ڤ
-                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},  // ق
-                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},  // ک
-                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},  // ك
-                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},  // گ
-                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ل
-                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ڵ
-                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},  // م
-                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},  // ن
-                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},  // ه
-                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},  // ھ
-                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}}, // ە
-                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}}, // و
-                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}}, // ۆ
-                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},  // ی
-                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},  // ي
-                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}   // ێ
+                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},
+                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}},
+                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}},
+                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},
+                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},
+                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},
+                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},
+                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},
+                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},
+                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},
+                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}},
+                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}},
+                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}},
+                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}},
+                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}},
+                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},
+                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},
+                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},
+                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},
+                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},
+                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},
+                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},
+                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},
+                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},
+                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},
+                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
+                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
+                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},
+                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},
+                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},
+                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},
+                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}},
+                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}},
+                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}},
+                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},
+                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},
+                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}
               };
               return m;
           }
@@ -287,7 +285,6 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
-          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + 8 پاتچە ئەنتی-بانەکەی anogs
           bypass_code = '''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -365,16 +362,16 @@ jobs:
           static inline int PatchAnogsAtBase(uintptr_t anogsBase) {
               if (!anogsBase) return 0;
               const uintptr_t antiBanOffsets[] = {
-                  0x3d9b8,  // tdm_report
-                  0x489f4,  // cheat_open_id
-                  0x6d2e4,  // crack_scaner_objvm
-                  0x941b8,  // scan_engine_objvm
-                  0xf6f78,  // wild scan
-                  0x105c1c, // shell_report
-                  0x113288, // ms_data_crc / inline_hook
-                  0x113a48  // ms_scan_start
+                  0x3d9b8,
+                  0x489f4,
+                  0x6d2e4,
+                  0x941b8,
+                  0xf6f78,
+                  0x105c1c,
+                  0x113288,
+                  0x113a48
               };
-              uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 }; // MOV X0, #0; RET
+              uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 };
               int ok = 0;
               for (size_t i = 0; i < 8; i++) {
                   if (WriteMemoryBytes(anogsBase + antiBanOffsets[i], stub, sizeof(stub))) ok++;
@@ -408,7 +405,6 @@ jobs:
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
-          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + کوردی سۆرانی و English + دوو بەشی SAFE PLAY و VIP FULL
           menu_code = '''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -644,7 +640,6 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 5. نوێکردنەوەی PubgLoad.mm بۆ بەکارهێنانی لۆگۆی IMG_5339.JPG و ناوی MAMAHALA
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = '''#import "PubgLoad.h"
@@ -744,7 +739,6 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
-          # 6. نوێکردنەوەی metalbiew.mm بە ئۆفسێتەکانی فلاش 4.7.0 + مینۆی تەکنەلۆجی + چالاککردنی VIP Fly & Speed
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           if os.path.exists(mb_path):
               with open(mb_path, "r", errors="ignore") as f:
@@ -756,10 +750,8 @@ jobs:
           bool isInsideFOV(int x, int y);
           '''
               mb = inject_top + mb
-
               mb = mb.replace("bEnableFading", "bAlwaysRelevant")
               mb = mb.replace("->HP", "->Health")
-
               mb = mb.replace(
                   "io.Fonts->GetGlyphRangesVietnamese()",
                   "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
@@ -863,7 +855,6 @@ jobs:
               with open(mb_path, "w") as f:
                   f.write(mb)
 
-          # 7. گۆڕینی ناوەکان تەنها لە فایلەکانی دەرەوەی ESP/imgui و دەرەوەی SDK
           def rebrand_line(line):
               if line.lstrip().startswith(("#import", "#include")):
                   return line
@@ -895,7 +886,6 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(new_txt)
 
-          # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK و ڕێکخستنی Signing
           sdk_cpps = [
               os.path.relpath(p, engine_dir).replace("\\", "/")
               for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)
@@ -937,12 +927,33 @@ jobs:
 
       - name: Compile MAMAHALA.dylib
         run: |
+          set -e
           export THEOS=$HOME/theos
           export PATH="$THEOS/bin:$PATH"
           cd work_dir/ENGINE
           make -j4
-          mkdir -p ../../output
-          find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
+
+      - name: Optimize, Fix rpath & Sign MAMAHALA.dylib
+        run: |
+          set -e
+          mkdir -p output
+          DYLIB_SRC=$(find work_dir/ENGINE/.theos -name "MAMAHALA.dylib" | head -n 1)
+          test -n "$DYLIB_SRC"
+          cp -f "$DYLIB_SRC" output/MAMAHALA.dylib
+
+          strip -x output/MAMAHALA.dylib || true
+          install_name_tool -id "@rpath/MAMAHALA.dylib" output/MAMAHALA.dylib || true
+
+          if command -v codesign >/dev/null 2>&1; then
+            codesign --remove-signature output/MAMAHALA.dylib || true
+            codesign -fs - output/MAMAHALA.dylib || true
+          fi
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -S output/MAMAHALA.dylib || true
+          fi
+
+          ls -lh output/MAMAHALA.dylib
+          otool -l output/MAMAHALA.dylib | grep -E "cmd LC_|name @|path @" | head -n 30 || true
 
       - name: Upload MAMAHALA.dylib Artifact
         uses: actions/upload-artifact@v4
