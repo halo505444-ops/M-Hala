@@ -16,18 +16,34 @@ jobs:
       - name: Setup Theos & iOS SDK
         run: |
           export THEOS=$HOME/theos
-          rm -rf $THEOS
-          git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
-          rm -rf $THEOS/sdks
-          git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
+          rm -rf "$THEOS"
+          git clone --depth=1 --recursive https://github.com/theos/theos.git "$THEOS"
+          rm -rf "$THEOS/sdks"
+          git clone --depth=1 https://github.com/theos/sdks.git "$THEOS/sdks"
 
       - name: Extract Project & MUELLER SDK 4.7 (Preserve Folder Structure)
         run: |
+          set -e
+          rm -rf work_dir sdk_tmp
+          mkdir -p work_dir/ENGINE/SDK sdk_tmp
+
           unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
-          mkdir -p work_dir/ENGINE/SDK
           unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
-          SDK_HPP_DIR=$(dirname $(find sdk_tmp -name "SDK.hpp" | head -n 1))
-          cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
+
+          # لابردنی فایلە زیادەکانی macOS وەک __MACOSX
+          rm -rf sdk_tmp/__MACOSX work_dir/__MACOSX
+
+          # دۆزینەوەی فۆڵدەری سەرەکی SDK ئەگەر لەناو ژێر-فۆڵدەردا بێت
+          SDK_SRC_DIR="sdk_tmp"
+          SUB_COUNT=$(find sdk_tmp -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
+          FIRST_ENTRY=$(find sdk_tmp -mindepth 1 -maxdepth 1 | head -n 1)
+
+          if [ "$SUB_COUNT" -eq 1 ] && [ -d "$FIRST_ENTRY" ]; then
+            SDK_SRC_DIR="$FIRST_ENTRY"
+          fi
+
+          echo "Copying SDK from: $SDK_SRC_DIR"
+          cp -R "$SDK_SRC_DIR/." "work_dir/ENGINE/SDK/"
           rm -rf sdk_tmp
 
       - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
@@ -37,6 +53,7 @@ jobs:
 
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
+          os.makedirs(esp_dir, exist_ok=True)
 
           # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
@@ -46,14 +63,20 @@ jobs:
                       logo_path = f
                       break
 
-          with open(logo_path, "rb") as f:
-              logo_bytes = f.read()
+          if os.path.exists(logo_path):
+              with open(logo_path, "rb") as f:
+                  logo_bytes = f.read()
+          else:
+              logo_bytes = b""
 
           hex_array = ", ".join(f"0x{b:02X}" for b in logo_bytes)
           with open(os.path.join(esp_dir, "FlashLogo.h"), "w") as out:
               out.write("#pragma once\n")
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
-              out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
+              if len(logo_bytes) > 0:
+                  out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
+              else:
+                  out.write("static const unsigned char g_FlashLogoData[1] = { 0x00 };\n")
 
           # 2. چارەسەرکەری پیتە لکاوەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = '''#pragma once
@@ -672,25 +695,26 @@ jobs:
 
           # 6. نوێکردنەوەی metalbiew.mm بە ئۆفسێتەکانی فلاش 4.7.0 + مینۆی تەکنەلۆجی + چالاککردنی VIP Fly & Speed
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
-          with open(mb_path, "r", errors="ignore") as f:
-              mb = f.read()
+          if os.path.exists(mb_path):
+              with open(mb_path, "r", errors="ignore") as f:
+                  mb = f.read()
 
-          inject_top = '''#import "ESP/Flash47Bypass.h"
+              inject_top = '''#import "ESP/Flash47Bypass.h"
           #import "ESP/MamaHalaMenu.h"
           typedef uintptr_t kaddr;
           bool isInsideFOV(int x, int y);
           '''
-          mb = inject_top + mb
+              mb = inject_top + mb
 
-          mb = mb.replace("bEnableFading", "bAlwaysRelevant")
-          mb = mb.replace("->HP", "->Health")
+              mb = mb.replace("bEnableFading", "bAlwaysRelevant")
+              mb = mb.replace("->HP", "->Health")
 
-          mb = mb.replace(
-              "io.Fonts->GetGlyphRangesVietnamese()",
-              "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
-          )
+              mb = mb.replace(
+                  "io.Fonts->GetGlyphRangesVietnamese()",
+                  "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
+              )
 
-          sync_block = '''
+              sync_block = '''
               static id<MTLTexture> s_mhLogoTex = nil;
               if (!s_mhLogoTex && self.device) {
                   s_mhLogoTex = CreateTextureFromMemory(self.device, g_FlashLogoData, g_FlashLogoSize);
@@ -720,39 +744,39 @@ jobs:
               RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
           '''
 
-          old_menu_start = mb.find('if (MenDeal == true)\n{')
-          if old_menu_start == -1:
-              old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
-          old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
-          if old_menu_start != -1 and old_menu_end != -1:
-              mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
-          else:
-              mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
+              old_menu_start = mb.find('if (MenDeal == true)\n{')
+              if old_menu_start == -1:
+                  old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
+              old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
+              if old_menu_start != -1 and old_menu_end != -1:
+                  mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
+              else:
+                  mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
 
-          new_obbbbl = '''long obbbbl() {
+              new_obbbbl = '''long obbbbl() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
                   return getRealOffset(0x10ADAB470);
               }
               return 0;
           }'''
-          mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
+              mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
 
-          new_gnames = '''TNameEntryArray *GetGNames() {
+              new_gnames = '''TNameEntryArray *GetGNames() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
                   return ((TNameEntryArray *(*)()) ((unsigned long)Get_module_base() + 0x105395D00))();
               }
               return 0;
           }'''
-          mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
+              mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
 
-          safe_get_actors = '''std::vector<AActor *> getActors() {
+              safe_get_actors = '''std::vector<AActor *> getActors() {
               return std::vector<AActor *>();
           }'''
-          mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
+              mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
 
-          vip_powers_code = '''if (localPlayer) {
+              vip_powers_code = '''if (localPlayer) {
                           if (localPlayer->CharacterMovement) {
                               if (g_MHConfig.vipFullFly) {
                                   localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Flying;
@@ -783,10 +807,10 @@ jobs:
                               }
                           }
           '''
-          mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
+              mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
 
-          with open(mb_path, "w") as f:
-              f.write(mb)
+              with open(mb_path, "w") as f:
+                  f.write(mb)
 
           # 7. گۆڕینی هەموو ناوەکان لە فایلەکانی پڕۆژەکەدا بۆ MAMAHALA
           def rebrand_line(line):
@@ -818,8 +842,11 @@ jobs:
                           f.write(new_txt)
 
           # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK
-          sdk_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)]
-          sdk_files_str = " ".join(sdk_cpps)
+          sdk_cpps = [
+              os.path.relpath(p, engine_dir).replace("\\", "/")
+              for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)
+          ]
+          sdk_files_str = " ".join(f'"{s}"' if " " in s else s for s in sdk_cpps)
 
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
