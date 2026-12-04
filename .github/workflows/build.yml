@@ -13,13 +13,21 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Theos & iOS SDK
+      - name: Setup Theos, ldid & iOS SDK
         run: |
           export THEOS=$HOME/theos
           rm -rf "$THEOS"
           git clone --depth=1 --recursive https://github.com/theos/theos.git "$THEOS"
           rm -rf "$THEOS/sdks"
           git clone --depth=1 https://github.com/theos/sdks.git "$THEOS/sdks"
+          brew install ldid || true
+          if ! command -v ldid >/dev/null 2>&1; then
+            mkdir -p "$THEOS/bin"
+            curl -sL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_arm64 -o "$THEOS/bin/ldid" || \
+            curl -sL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o "$THEOS/bin/ldid"
+            chmod +x "$THEOS/bin/ldid"
+            echo "$THEOS/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Extract Project & MUELLER SDK 4.7 (Preserve Folder Structure)
         run: |
@@ -887,7 +895,7 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(new_txt)
 
-          # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK
+          # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK و ڕێکخستنی Signing
           sdk_cpps = [
               os.path.relpath(p, engine_dir).replace("\\", "/")
               for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)
@@ -899,6 +907,8 @@ jobs:
           DEBUG = 0
           FINALPACKAGE = 1
           FOR_RELEASE = 1
+          CODESIGN_IPA = 0
+          THEOS_CODESIGN_IDENTITY = -
           include $(THEOS)/makefiles/common.mk
 
           TWEAK_NAME = MAMAHALA
@@ -928,6 +938,7 @@ jobs:
       - name: Compile MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
+          export PATH="$THEOS/bin:$PATH"
           cd work_dir/ENGINE
           make -j4
           mkdir -p ../../output
