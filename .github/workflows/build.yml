@@ -55,7 +55,7 @@ jobs:
           cp -R "$SDK_SRC_DIR/." "work_dir/ENGINE/SDK/"
           rm -rf sdk_tmp
 
-      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Safe ESP, Anti-Ban & Cyber Menu
+      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Offsets, ESP & Verify
         run: |
           cat << 'EOF' > configure_flash.py
           import os, re, glob, shutil
@@ -292,6 +292,7 @@ jobs:
           #import <mach-o/dyld.h>
           #import <libkern/OSCacheControl.h>
           #import <dlfcn.h>
+          #import <cstring>
           #import "FlashLogo.h"
 
           namespace Flash47 {
@@ -304,6 +305,7 @@ jobs:
           }
 
           static int g_PatchedAnogsCount = 0;
+          static int g_VerifiedAnogsCount = 0;
           static bool g_IsFlashTarget = false;
 
           static inline UIWindow* GetActiveWindowSafe() {
@@ -370,7 +372,7 @@ jobs:
               return 0;
           }
 
-          static inline bool WriteMemoryBytes(uintptr_t addr, const void *data, size_t len) {
+          static inline bool WriteAndVerifyMemoryBytes(uintptr_t addr, const void *data, size_t len) {
               if (!addr || !data || len == 0 || !IsValidReadAddr(addr, len)) return false;
               vm_size_t pageSize = vm_page_size;
               uintptr_t pageStart = addr & ~(pageSize - 1);
@@ -379,11 +381,36 @@ jobs:
               memcpy((void *)addr, data, len);
               vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
               sys_icache_invalidate((void *)addr, len);
-              return true;
+              if (!IsValidReadAddr(addr, len)) return false;
+              return std::memcmp((const void *)addr, data, len) == 0;
+          }
+
+          static inline int VerifyAnogsAtBase(uintptr_t anogsBase) {
+              if (!anogsBase || !IsValidReadAddr(anogsBase, 0x120000)) return 0;
+              const uintptr_t antiBanOffsets[] = {
+                  0x3d9b8,
+                  0x489f4,
+                  0x6d2e4,
+                  0x941b8,
+                  0xf6f78,
+                  0x105c1c,
+                  0x113288,
+                  0x113a48
+              };
+              uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 };
+              int verified = 0;
+              for (size_t i = 0; i < 8; i++) {
+                  uintptr_t target = anogsBase + antiBanOffsets[i];
+                  if (IsValidReadAddr(target, sizeof(stub)) && std::memcmp((const void *)target, stub, sizeof(stub)) == 0) {
+                      verified++;
+                  }
+              }
+              g_VerifiedAnogsCount = verified;
+              return verified;
           }
 
           static inline int PatchAnogsAtBase(uintptr_t anogsBase) {
-              if (!anogsBase) return 0;
+              if (!anogsBase || !IsValidReadAddr(anogsBase, 0x120000)) return 0;
               const uintptr_t antiBanOffsets[] = {
                   0x3d9b8,
                   0x489f4,
@@ -397,13 +424,15 @@ jobs:
               uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 };
               int ok = 0;
               for (size_t i = 0; i < 8; i++) {
-                  if (WriteMemoryBytes(anogsBase + antiBanOffsets[i], stub, sizeof(stub))) ok++;
+                  if (WriteAndVerifyMemoryBytes(anogsBase + antiBanOffsets[i], stub, sizeof(stub))) ok++;
               }
               g_PatchedAnogsCount = ok;
+              VerifyAnogsAtBase(anogsBase);
               return ok;
           }
 
-          static void OnDyldImageAdded(const struct mach_header *mh, intptr_t vmaddr_slide) {
+          static void OnAnogsImageLoaded(const struct mach_header *mh, intptr_t vmaddr_slide) {
+              if (!g_IsFlashTarget || !mh) return;
               Dl_info info;
               if (dladdr((const void *)mh, &info) && info.dli_fname && strstr(info.dli_fname, "anogs") != NULL) {
                   PatchAnogsAtBase((uintptr_t)mh);
@@ -419,10 +448,16 @@ jobs:
               g_IsFlashTarget = true;
               static dispatch_once_t onceToken;
               dispatch_once(&onceToken, ^{
-                  _dyld_register_func_for_add_image(OnDyldImageAdded);
+                  _dyld_register_func_for_add_image(OnAnogsImageLoaded);
               });
               uintptr_t anogsBase = GetImageBaseByName("anogs");
-              return anogsBase ? PatchAnogsAtBase(anogsBase) : g_PatchedAnogsCount;
+              int n = anogsBase ? PatchAnogsAtBase(anogsBase) : g_PatchedAnogsCount;
+              static bool s_alertShown = false;
+              if (n > 0 && !s_alertShown) {
+                  s_alertShown = true;
+                  ShowMamaHalaAlert([NSString stringWithFormat:@"ANOGS PATCHED & VERIFIED (%d/8)", g_VerifiedAnogsCount]);
+              }
+              return n;
           }
           '''
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
@@ -571,10 +606,10 @@ jobs:
                   }
                   ImGui::PopStyleColor();
 
-                  if (g_PatchedAnogsCount >= 8) {
-                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("MAMAHALA ئەنتی-بان: 8/8 چالاکە  |  com.tencent.igfit", "MAMAHALA ANTI-BAN: 8/8 ACTIVE  |  com.tencent.igfit"));
+                  if (g_VerifiedAnogsCount >= 8) {
+                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("MAMAHALA ئەنتی-بان: 8/8 پشتڕاستکراو  |  com.tencent.igfit", "MAMAHALA ANTI-BAN: 8/8 VERIFIED  |  com.tencent.igfit"));
                   } else {
-                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("MAMAHALA ئەنتی-بان", "MAMAHALA ANTI-BAN"), g_PatchedAnogsCount);
+                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("MAMAHALA ئەنتی-بان پشتڕاستکراو", "MAMAHALA VERIFIED"), g_VerifiedAnogsCount);
                   }
                   ImGui::Spacing();
 
@@ -650,9 +685,9 @@ jobs:
                       }
 
                       ImGui::Spacing();
-                      if (ImGui::Button(Tr("نوێکردنەوەی 8 پاتچی MAMAHALA", "RE-PATCH 8/8 MAMAHALA ANTI-BAN"), ImVec2(-1, 28))) {
+                      if (ImGui::Button(Tr("پشکنین و نوێکردنەوەی 8 پاتچ", "VERIFY & RE-PATCH 8/8 ANTI-BAN"), ImVec2(-1, 28))) {
                           int n = ApplyFlashAnogsAntiBan();
-                          ShowMamaHalaAlert([NSString stringWithFormat:@"ANTI-BAN SYNCED (%d/8)", n]);
+                          ShowMamaHalaAlert([NSString stringWithFormat:@"VERIFIED (%d/8)", g_VerifiedAnogsCount > 0 ? g_VerifiedAnogsCount : n]);
                       }
                   }
                   ImGui::EndChild();
@@ -781,7 +816,6 @@ jobs:
                   "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
               )
 
-              # دڵنیابوون لە شەفافبوونی view تا شاشە ڕەش نەبێت
               mb = re.sub(
                   r"(self\.view\.backgroundColor\s*=\s*)\[UIColor\s+blackColor\];",
                   r"\1[UIColor clearColor]; self.view.opaque = NO;",
@@ -859,11 +893,18 @@ jobs:
 
               safe_get_actors = '''std::vector<AActor *> getActors() {
               std::vector<AActor *> actors;
-              uintptr_t gworldFn = (uintptr_t)Get_module_base() + 0x10223C1A4;
-              if (!IsValidReadAddr(gworldFn, 8)) return actors;
-              UWorld *world = ((UWorld *(*)())gworldFn)();
-              if (!IsValidReadAddr((uintptr_t)world, 16) || !world->PersistentLevel) return actors;
-              if (!IsValidReadAddr((uintptr_t)world->PersistentLevel, 16)) return actors;
+              uintptr_t base = (uintptr_t)Get_module_base();
+              if (!base) return actors;
+              uintptr_t gworldFn = base + 0x10223C1A4;
+              uintptr_t gworldData = base + 0x10ADA84A8;
+              UWorld *world = nullptr;
+              if (IsValidReadAddr(gworldFn, 8)) {
+                  world = ((UWorld *(*)())gworldFn)();
+              }
+              if (!IsValidReadAddr((uintptr_t)world, 16) && IsValidReadAddr(gworldData, 8)) {
+                  world = *(UWorld **)gworldData;
+              }
+              if (!IsValidReadAddr((uintptr_t)world, 16)) return actors;
               return actors;
           }'''
               mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
