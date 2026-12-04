@@ -51,6 +51,7 @@ jobs:
 
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
+          imgui_dir = os.path.join(esp_dir, "imgui")
           sdk_dir = os.path.join(engine_dir, "SDK")
           auth_dir = os.path.join(engine_dir, "authcheatbot")
           os.makedirs(esp_dir, exist_ok=True)
@@ -71,8 +72,10 @@ jobs:
               if not os.path.exists(target_sdk_sub_hpp):
                   shutil.copy2(sdk_hpp_found, target_sdk_sub_hpp)
 
-          # چاککردنی ڕێڕەوی ../SDK.hpp و netinet6/in6.h لە هەموو فایلەکانی کۆددا
+          # چاککردنی ڕێڕەوی ../SDK.hpp و netinet6/in6.h لە فایلەکانی کۆددا (بەبێ دەستکاری ImGui)
           for root, _, files in os.walk(engine_dir):
+              if os.path.abspath(root).startswith(os.path.abspath(imgui_dir)):
+                  continue
               for fname in files:
                   if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       fpath = os.path.join(root, fname)
@@ -852,7 +855,7 @@ jobs:
               with open(mb_path, "w") as f:
                   f.write(mb)
 
-          # 7. گۆڕینی هەموو ناوەکان لە فایلەکانی پڕۆژەکەدا بۆ MAMAHALA
+          # 7. گۆڕینی ناوەکان تەنها لە فایلەکانی دەرەوەی ESP/imgui و دەرەوەی SDK
           def rebrand_line(line):
               if line.lstrip().startswith(("#import", "#include")):
                   return line
@@ -868,6 +871,9 @@ jobs:
               return re.sub(r'(@?"(?:\\.|[^"\\])*")', repl, line)
 
           for root, _, files in os.walk(engine_dir):
+              abs_root = os.path.abspath(root)
+              if abs_root.startswith(os.path.abspath(imgui_dir)) or abs_root.startswith(os.path.abspath(sdk_dir)):
+                  continue
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       continue
