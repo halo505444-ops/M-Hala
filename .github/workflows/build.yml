@@ -71,7 +71,7 @@ jobs:
               if not os.path.exists(target_sdk_sub_hpp):
                   shutil.copy2(sdk_hpp_found, target_sdk_sub_hpp)
 
-          # چاککردنی ڕێڕەوی ../SDK.hpp و SDK.hpp لە هەموو فایلەکانی کۆددا
+          # چاککردنی ڕێڕەوی ../SDK.hpp و netinet6/in6.h لە هەموو فایلەکانی کۆددا
           for root, _, files in os.walk(engine_dir):
               for fname in files:
                   if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
@@ -79,6 +79,8 @@ jobs:
                       with open(fpath, "r", errors="ignore") as f:
                           content = f.read()
                       updated = content.replace('../SDK.hpp', 'SDK.hpp')
+                      updated = re.sub(r'#(import|include)\s*<netinet6/in6\.h>', r'#\1 <netinet/in.h>', updated)
+                      updated = re.sub(r'#(import|include)\s*"netinet6/in6\.h"', r'#\1 <netinet/in.h>', updated)
                       if updated != content:
                           with open(fpath, "w") as f:
                               f.write(updated)
@@ -88,7 +90,6 @@ jobs:
           if os.path.exists(reachability_path):
               with open(reachability_path, "r", errors="ignore") as f:
                   r_txt = f.read()
-              # لابردنی نەدانی nil بە properties لە ARC ئەگەر کێشە دروست بکات
               r_txt = r_txt.replace("self.reachableBlock          = nil;\n", "")
               r_txt = r_txt.replace("self.unreachableBlock        = nil;\n", "")
               r_txt = r_txt.replace("self.reachabilityBlock       = nil;\n", "")
