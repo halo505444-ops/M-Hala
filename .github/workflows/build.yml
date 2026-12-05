@@ -47,7 +47,7 @@ jobs:
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
           # 2. کۆدێکی پاک کە تا لۆگۆی یارییەکە نەیەتە سەر شاشە یەک دێڕ کۆد جێبەجێ ناکات
-          mm_code = '''#import <Foundation/Foundation.h>
+          mm_code = r'''#import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
           #import <mach/mach.h>
           #import <mach-o/dyld.h>
