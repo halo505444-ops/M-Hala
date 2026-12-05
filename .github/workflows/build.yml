@@ -40,7 +40,6 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 1. Neutralize ALL hidden +load, constructors, and exit calls across the entire project
           for root, _, files in os.walk(engine_dir):
               if "SDK" in root:
                   continue
@@ -61,7 +60,6 @@ jobs:
                           with open(fpath, "w") as f:
                               f.write(new_txt)
 
-          # 2. Embed Custom Logo
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -78,7 +76,6 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
-          # 3. Kurdish Sorani Text Shaper
           kurdish_shaper = r'''#pragma once
           #include <string>
           #include <vector>
@@ -234,7 +231,6 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
-          # 4. Flash 4.7 Offsets & Bypass
           bypass_code = r'''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -382,7 +378,6 @@ jobs:
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
-          # 5. Menu UI
           menu_code = r'''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -672,7 +667,6 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 6. Only activate after UIApplicationDidBecomeActiveNotification (zero pre-launch freeze)
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = r'''#import "PubgLoad.h"
@@ -821,7 +815,6 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
-          # 7. Patch metalbiew.mm
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
@@ -879,6 +872,7 @@ jobs:
 
           mb = safe_stub_func(mb, "DrawOutlinedText")
           mb = safe_stub_func(mb, "DrawTextcan")
+          mb = safe_stub_func(mb, "DrawCircle")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -975,10 +969,18 @@ jobs:
           '''
           mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
 
+          stub_symbols = r'''
+          namespace SDK {
+              FVector USceneComponent::K2_GetComponentLocation() {
+                  return this->RelativeLocation;
+              }
+          }
+          '''
+          mb = mb + "\n" + stub_symbols
+
           with open(mb_path, "w") as f:
               f.write(mb)
 
-          # 8. Only compile minimal SDK files to eliminate heavy static initializers
           essential_sdk = []
           for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
               bn = os.path.basename(p).lower()
