@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Fix Instant Black Screen)
+name: Build MAMAHALA Flash 4.7 Cyber VIP (UIKit HUD)
 
 on:
   push:
@@ -22,14 +22,14 @@ jobs:
           rm -rf $THEOS/sdks
           git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
 
-      - name: Build Safe Non-Blocking MAMAHALA.dylib
+      - name: Build MAMAHALA Flash 4.7 Cyber VIP HUD
         run: |
-          cat << 'EOF' > make_safe_dylib.py
+          cat << 'EOF' > build_hud.py
           import os, glob
 
           os.makedirs("build_src", exist_ok=True)
 
-          # 1. گۆڕینی لۆگۆ بۆ داتای مێمۆری
+          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -46,7 +46,7 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
-          # 2. کۆدێکی پاک کە تا لۆگۆی یارییەکە نەیەتە سەر شاشە یەک دێڕ کۆد جێبەجێ ناکات
+          # 2. کۆدی تەواوی مینۆی دوو زمانە + خشتەی ئۆفسێتەکان + ئەنتی-بان (بەبێ هیچ شاشەڕەشبوونێک)
           mm_code = r'''#import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
           #import <mach/mach.h>
@@ -55,9 +55,19 @@ jobs:
           #import <dlfcn.h>
           #import "FlashLogo.h"
 
+          namespace Flash47Offsets {
+              static constexpr uintptr_t GUObjectArray      = 0x10ADAB470;
+              static constexpr uintptr_t GName_Function     = 0x105395D00;
+              static constexpr uintptr_t GName_Data         = 0x10ADAA458;
+              static constexpr uintptr_t GWorld_Function    = 0x10223C1A4;
+              static constexpr uintptr_t GWorld_Data        = 0x10ADA84A8;
+              static constexpr uintptr_t ActorArray_Decry   = 0x10652B208;
+          }
+
           static uintptr_t g_GameBase = 0;
           static uintptr_t g_AnogsBase = 0;
           static int g_PatchedCount = 0;
+          static bool g_AnogsDetails[8] = {false};
 
           static inline bool IsReadable(uintptr_t addr) {
               if (addr < 0x100000000ULL || addr > 0xFFFFFFFF0000ULL) return false;
@@ -87,7 +97,35 @@ jobs:
           static inline uintptr_t ReadUWorld() {
               uintptr_t base = GetGameBase();
               if (!base) return 0;
-              uintptr_t dataAddr = base + (0x10ADA84A8ULL - 0x100000000ULL);
+              uintptr_t dataAddr = base + (Flash47Offsets::GWorld_Data - 0x100000000ULL);
+              if (IsReadable(dataAddr)) {
+                  uintptr_t ptr = *(uintptr_t *)dataAddr;
+                  if (IsReadable(ptr)) return ptr;
+              }
+              uintptr_t funcAddr = base + (Flash47Offsets::GWorld_Function - 0x100000000ULL);
+              if (IsReadable(funcAddr)) {
+                  typedef uintptr_t (*GetWorldFn)();
+                  uintptr_t res = ((GetWorldFn)funcAddr)();
+                  if (IsReadable(res)) return res;
+              }
+              return 0;
+          }
+
+          static inline uintptr_t ReadGNames() {
+              uintptr_t base = GetGameBase();
+              if (!base) return 0;
+              uintptr_t dataAddr = base + (Flash47Offsets::GName_Data - 0x100000000ULL);
+              if (IsReadable(dataAddr)) {
+                  uintptr_t ptr = *(uintptr_t *)dataAddr;
+                  if (IsReadable(ptr)) return ptr;
+              }
+              return 0;
+          }
+
+          static inline uintptr_t ReadGUObject() {
+              uintptr_t base = GetGameBase();
+              if (!base) return 0;
+              uintptr_t dataAddr = base + (Flash47Offsets::GUObjectArray - 0x100000000ULL);
               if (IsReadable(dataAddr)) {
                   uintptr_t ptr = *(uintptr_t *)dataAddr;
                   if (IsReadable(ptr)) return ptr;
@@ -120,30 +158,69 @@ jobs:
               };
               int okCount = 0;
               for (int i = 0; i < 8; i++) {
-                  if (PatchAnogsZero(base, offsets[i])) okCount++;
+                  g_AnogsDetails[i] = PatchAnogsZero(base, offsets[i]);
+                  if (g_AnogsDetails[i]) okCount++;
               }
               g_PatchedCount = okCount;
               return okCount;
           }
 
-          @interface MamaHalaSafeLoader : NSObject
-          @property (nonatomic, strong) UIImageView *btn;
-          @property (nonatomic, strong) UIView *panel;
-          @property (nonatomic, strong) UILabel *lbl;
+          static void OnImageAdded(const struct mach_header *mh, intptr_t slide) {
+              Dl_info info;
+              if (dladdr((const void *)mh, &info) && info.dli_fname && strstr(info.dli_fname, "anogs") != NULL) {
+                  ApplyAnogsBypass((uintptr_t)mh);
+              }
+          }
+
+          @interface MamaHalaCyberMenu : NSObject
+          @property (nonatomic, strong) UIImageView *floatingBtn;
+          @property (nonatomic, strong) UIView *menuContainer;
+          @property (nonatomic, strong) UIScrollView *contentScroll;
+          @property (nonatomic, strong) UIButton *langBtn;
+          @property (nonatomic, strong) UIButton *tabSafeBtn;
+          @property (nonatomic, strong) UIButton *tabVipBtn;
+          @property (nonatomic, strong) UIButton *tabOffsetBtn;
+          @property (nonatomic, assign) BOOL isKurdish;
+          @property (nonatomic, assign) NSInteger activeTab;
+          @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *toggles;
           @end
 
-          @implementation MamaHalaSafeLoader
+          @implementation MamaHalaCyberMenu
 
           + (instancetype)shared {
-              static MamaHalaSafeLoader *s;
+              static MamaHalaCyberMenu *s;
               static dispatch_once_t once;
-              dispatch_once(&once, ^{ s = [[MamaHalaSafeLoader alloc] init]; });
+              dispatch_once(&once, ^{
+                  s = [[MamaHalaCyberMenu alloc] init];
+                  s.isKurdish = YES;
+                  s.activeTab = 0;
+                  s.toggles = [@{
+                      @"esp_on": @YES, @"esp_box": @YES, @"esp_skel": @YES,
+                      @"esp_line": @YES, @"esp_hp": @YES, @"esp_name": @YES,
+                      @"esp_dist": @YES, @"esp_wep": @YES, @"esp_360": @YES,
+                      @"esp_grn": @YES, @"esp_los": @YES, @"safe_aim": @NO,
+                      @"vip_fly": @NO, @"vip_spd": @NO, @"vip_jmp": @NO,
+                      @"vip_rec": @NO, @"vip_prd": @NO, @"vip_car": @NO,
+                      @"vip_ipad": @NO
+                  } mutableCopy];
+              });
               return s;
           }
 
-          - (void)startAfterWindowReady:(UIWindow *)win {
-              if (!win || self.btn) return;
+          - (UIWindow *)findTopWindow {
+              for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                  if ([scene isKindOfClass:[UIWindowScene class]]) {
+                      UIWindowScene *ws = (UIWindowScene *)scene;
+                      for (UIWindow *w in ws.windows) {
+                          if (w.isKeyWindow && !w.hidden) return w;
+                      }
+                      if (ws.windows.firstObject) return ws.windows.firstObject;
+                  }
+              }
+              return [UIApplication sharedApplication].windows.firstObject;
+          }
 
+          - (void)pollAndAttach {
               GetGameBase();
               uint32_t count = _dyld_image_count();
               for (uint32_t i = 0; i < count; i++) {
@@ -154,80 +231,282 @@ jobs:
                   }
               }
 
-              self.btn = [[UIImageView alloc] initWithFrame:CGRectMake(25, 100, 50, 50)];
-              NSData *imgData = [NSData dataWithBytes:g_FlashLogoData length:g_FlashLogoSize];
-              self.btn.image = [UIImage imageWithData:imgData];
-              self.btn.layer.cornerRadius = 25.0;
-              self.btn.layer.masksToBounds = YES;
-              self.btn.layer.borderWidth = 2.0;
-              self.btn.layer.borderColor = [UIColor cyanColor].CGColor;
-              self.btn.contentMode = UIViewContentModeScaleAspectFill;
-              self.btn.userInteractionEnabled = YES;
-              [self.btn addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggle)]];
-              [self.btn addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
-              [win addSubview:self.btn];
-
-              CGFloat w = 340, h = 210;
-              self.panel = [[UIView alloc] initWithFrame:CGRectMake((win.bounds.size.width - w)/2.0, (win.bounds.size.height - h)/2.0, w, h)];
-              self.panel.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.90];
-              self.panel.layer.cornerRadius = 14.0;
-              self.panel.layer.borderWidth = 1.5;
-              self.panel.layer.borderColor = [UIColor cyanColor].CGColor;
-              self.panel.hidden = YES;
-
-              self.lbl = [[UILabel alloc] initWithFrame:CGRectMake(14, 14, w - 28, h - 28)];
-              self.lbl.numberOfLines = 0;
-              self.lbl.textColor = [UIColor whiteColor];
-              self.lbl.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
-              [self.panel addSubview:self.lbl];
-              [win addSubview:self.panel];
-          }
-
-          - (void)toggle {
-              uint32_t count = _dyld_image_count();
-              for (uint32_t i = 0; i < count; i++) {
-                  const char *name = _dyld_get_image_name(i);
-                  if (name && strstr(name, "anogs") != NULL) {
-                      ApplyAnogsBypass((uintptr_t)_dyld_get_image_header(i));
-                      break;
-                  }
+              UIWindow *win = [self findTopWindow];
+              if (!win || win.bounds.size.width < 100) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      [self pollAndAttach];
+                  });
+                  return;
               }
-              uintptr_t uw = ReadUWorld();
-              NSString *bid = [[NSBundle mainBundle] bundleIdentifier] ?: @"Unknown";
-              self.lbl.text = [NSString stringWithFormat:
-                  @"⚡ MAMAHALA FLASH 4.7 VIP\n\n"
-                  @"Bundle ID : %@\n"
-                  @"Game Base : 0x%llX\n"
-                  @"Anogs     : %d/8 Patched\n"
-                  @"UWorld    : 0x%llX",
-                  bid,
-                  (unsigned long long)GetGameBase(),
-                  g_PatchedCount,
-                  (unsigned long long)uw];
-              self.panel.hidden = !self.panel.hidden;
+
+              if (!self.floatingBtn) {
+                  [self buildUIInWindow:win];
+              } else if (self.floatingBtn.superview != win) {
+                  [win addSubview:self.floatingBtn];
+                  [win addSubview:self.menuContainer];
+              }
+              [win bringSubviewToFront:self.floatingBtn];
+              [win bringSubviewToFront:self.menuContainer];
           }
 
-          - (void)drag:(UIPanGestureRecognizer *)pan {
-              CGPoint t = [pan translationInView:self.btn.superview];
-              self.btn.center = CGPointMake(self.btn.center.x + t.x, self.btn.center.y + t.y);
-              [pan setTranslation:CGPointZero inView:self.btn.superview];
+          - (void)buildUIInWindow:(UIWindow *)win {
+              self.floatingBtn = [[UIImageView alloc] initWithFrame:CGRectMake(26, 95, 52, 52)];
+              NSData *imgData = [NSData dataWithBytes:g_FlashLogoData length:g_FlashLogoSize];
+              self.floatingBtn.image = [UIImage imageWithData:imgData];
+              self.floatingBtn.layer.cornerRadius = 26.0;
+              self.floatingBtn.layer.masksToBounds = YES;
+              self.floatingBtn.layer.borderWidth = 2.2;
+              self.floatingBtn.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
+              self.floatingBtn.contentMode = UIViewContentModeScaleAspectFill;
+              self.floatingBtn.userInteractionEnabled = YES;
+              [self.floatingBtn addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleMenu)]];
+              [self.floatingBtn addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragBtn:)]];
+              [win addSubview:self.floatingBtn];
+
+              CGFloat mw = MIN(450, win.bounds.size.width - 30);
+              CGFloat mh = MIN(310, win.bounds.size.height - 40);
+              self.menuContainer = [[UIView alloc] initWithFrame:CGRectMake((win.bounds.size.width - mw)/2.0, (win.bounds.size.height - mh)/2.0, mw, mh)];
+              self.menuContainer.backgroundColor = [UIColor colorWithRed:0.04 green:0.06 blue:0.10 alpha:0.96];
+              self.menuContainer.layer.cornerRadius = 15.0;
+              self.menuContainer.layer.borderWidth = 1.5;
+              self.menuContainer.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:0.85].CGColor;
+              self.menuContainer.hidden = YES;
+
+              UIImageView *miniLogo = [[UIImageView alloc] initWithFrame:CGRectMake(12, 10, 26, 26)];
+              miniLogo.image = self.floatingBtn.image;
+              miniLogo.layer.cornerRadius = 13.0;
+              miniLogo.layer.masksToBounds = YES;
+              [self.menuContainer addSubview:miniLogo];
+
+              UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(44, 10, mw - 180, 26)];
+              title.text = @"MAMAHALA // FLASH 4.7";
+              title.textColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0];
+              title.font = [UIFont boldSystemFontOfSize:13];
+              [self.menuContainer addSubview:title];
+
+              self.langBtn = [[UIButton alloc] initWithFrame:CGRectMake(mw - 134, 10, 92, 26)];
+              self.langBtn.backgroundColor = [UIColor colorWithRed:0.10 green:0.15 blue:0.24 alpha:1.0];
+              self.langBtn.layer.cornerRadius = 7;
+              self.langBtn.titleLabel.font = [UIFont boldSystemFontOfSize:11];
+              [self.langBtn addTarget:self action:@selector(switchLang) forControlEvents:UIControlEventTouchUpInside];
+              [self.menuContainer addSubview:self.langBtn];
+
+              UIButton *closeBtn = [[UIButton alloc] initWithFrame:CGRectMake(mw - 36, 10, 26, 26)];
+              [closeBtn setTitle:@"X" forState:UIControlStateNormal];
+              closeBtn.backgroundColor = [UIColor colorWithRed:0.88 green:0.14 blue:0.28 alpha:1.0];
+              closeBtn.layer.cornerRadius = 7;
+              closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+              [closeBtn addTarget:self action:@selector(toggleMenu) forControlEvents:UIControlEventTouchUpInside];
+              [self.menuContainer addSubview:closeBtn];
+
+              CGFloat tabW = (mw - 36) / 3.0;
+              self.tabSafeBtn = [self makeTabButtonWithFrame:CGRectMake(12, 44, tabW, 28) tag:0];
+              self.tabVipBtn  = [self makeTabButtonWithFrame:CGRectMake(18 + tabW, 44, tabW, 28) tag:1];
+              self.tabOffsetBtn = [self makeTabButtonWithFrame:CGRectMake(24 + tabW*2, 44, tabW, 28) tag:2];
+              [self.menuContainer addSubview:self.tabSafeBtn];
+              [self.menuContainer addSubview:self.tabVipBtn];
+              [self.menuContainer addSubview:self.tabOffsetBtn];
+
+              self.contentScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(12, 80, mw - 24, mh - 92)];
+              self.contentScroll.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.15 alpha:0.95];
+              self.contentScroll.layer.cornerRadius = 10;
+              [self.menuContainer addSubview:self.contentScroll];
+
+              [win addSubview:self.menuContainer];
+              [self reloadUI];
+          }
+
+          - (UIButton *)makeTabButtonWithFrame:(CGRect)frame tag:(NSInteger)tag {
+              UIButton *b = [[UIButton alloc] initWithFrame:frame];
+              b.tag = tag;
+              b.layer.cornerRadius = 7;
+              b.titleLabel.font = [UIFont boldSystemFontOfSize:11.5];
+              [b addTarget:self action:@selector(selectTab:) forControlEvents:UIControlEventTouchUpInside];
+              return b;
+          }
+
+          - (NSString *)trKu:(NSString *)ku en:(NSString *)en {
+              return self.isKurdish ? ku : en;
+          }
+
+          - (void)switchLang {
+              self.isKurdish = !self.isKurdish;
+              [self reloadUI];
+          }
+
+          - (void)selectTab:(UIButton *)sender {
+              self.activeTab = sender.tag;
+              [self reloadUI];
+          }
+
+          - (void)reloadUI {
+              [self.langBtn setTitle:(self.isKurdish ? @"English" : @"کوردی سۆرانی") forState:UIControlStateNormal];
+              [self.tabSafeBtn setTitle:[self trKu:@"یاری سەیف" en:@"SAFE PLAY"] forState:UIControlStateNormal];
+              [self.tabVipBtn setTitle:[self trKu:@"فوول VIP" en:@"VIP FULL"] forState:UIControlStateNormal];
+              [self.tabOffsetBtn setTitle:[self trKu:@"خشتەی ئۆفسێت" en:@"OFFSET TABLE"] forState:UIControlStateNormal];
+
+              self.tabSafeBtn.backgroundColor = (self.activeTab == 0) ? [UIColor colorWithRed:0.04 green:0.50 blue:0.36 alpha:1.0] : [UIColor colorWithRed:0.09 green:0.12 blue:0.19 alpha:1.0];
+              self.tabVipBtn.backgroundColor  = (self.activeTab == 1) ? [UIColor colorWithRed:0.62 green:0.12 blue:0.28 alpha:1.0] : [UIColor colorWithRed:0.09 green:0.12 blue:0.19 alpha:1.0];
+              self.tabOffsetBtn.backgroundColor = (self.activeTab == 2) ? [UIColor colorWithRed:0.05 green:0.38 blue:0.65 alpha:1.0] : [UIColor colorWithRed:0.09 green:0.12 blue:0.19 alpha:1.0];
+
+              for (UIView *sub in self.contentScroll.subviews) {
+                  [sub removeFromSuperview];
+              }
+
+              CGFloat w = self.contentScroll.bounds.size.width;
+              CGFloat y = 10;
+
+              if (self.activeTab == 0) {
+                  NSArray *items = @[
+                      @[@"esp_on", @"چالاککردنی ESP", @"Master ESP"],
+                      @[@"esp_box", @"سندوقی دوژمن", @"ESP Box"],
+                      @[@"esp_skel", @"ئێسکەپەیکەر", @"ESP Skeleton"],
+                      @[@"esp_line", @"هێڵی ئاڕاستە", @"ESP Line"],
+                      @[@"esp_hp", @"ئاستی خوێن", @"ESP Health"],
+                      @[@"esp_name", @"ناوی دوژمن", @"Enemy Name"],
+                      @[@"esp_dist", @"دووری دوژمن", @"Distance"],
+                      @[@"esp_wep", @"چەکی دوژمن", @"Enemy Weapon"],
+                      @[@"esp_360", @"ئاگادارکەرەوەی 360", @"360 Alert"],
+                      @[@"esp_grn", @"ئاگادارکەرەوەی بۆمب", @"Grenade Warning"],
+                      @[@"esp_los", @"پشکنینی پشت دیوار (LineOfSight)", @"LineOfSight Check"],
+                      @[@"safe_aim", @"ئەیمبۆتی سەیف", @"Safe Aimbot"]
+                  ];
+                  y = [self renderToggleRows:items width:w startY:y accent:[UIColor colorWithRed:0.05 green:0.95 blue:0.62 alpha:1.0]];
+              } else if (self.activeTab == 1) {
+                  NSArray *items = @[
+                      @[@"vip_fly", @"فڕینی تەواو (Full Fly)", @"Full Fly / Sky Walk"],
+                      @[@"vip_spd", @"سورعەتی خێرا (Super Speed)", @"Super Speed / Flash"],
+                      @[@"vip_jmp", @"بازدانی بەرز (High Jump)", @"High Jump"],
+                      @[@"vip_rec", @"نەمانی لەرزین و بڵاوبوونەوە", @"No Recoil & Spread"],
+                      @[@"vip_prd", @"پێشبینی فیشەک (Prediction)", @"Bullet Prediction"],
+                      @[@"vip_car", @"خێرایی سەیارە (Speed Car)", @"Speed Car"],
+                      @[@"vip_ipad", @"شاشەی ئایپاد (iPad View)", @"iPad View"]
+                  ];
+                  y = [self renderToggleRows:items width:w startY:y accent:[UIColor colorWithRed:1.0 green:0.22 blue:0.45 alpha:1.0]];
+              } else {
+                  uint32_t count = _dyld_image_count();
+                  for (uint32_t i = 0; i < count; i++) {
+                      const char *name = _dyld_get_image_name(i);
+                      if (name && strstr(name, "anogs") != NULL) {
+                          ApplyAnogsBypass((uintptr_t)_dyld_get_image_header(i));
+                          break;
+                      }
+                  }
+                  uintptr_t uw = ReadUWorld();
+                  uintptr_t gn = ReadGNames();
+                  uintptr_t gu = ReadGUObject();
+                  NSString *bid = [[NSBundle mainBundle] bundleIdentifier] ?: @"Unknown";
+
+                  NSArray *rows = @[
+                      @[@"Bundle ID", bid, [bid isEqualToString:@"com.tencent.igfit"] ? @"✅ OK" : @"⚠️ CHECK"],
+                      @[@"Game Base", [NSString stringWithFormat:@"0x%llX", (unsigned long long)GetGameBase()], GetGameBase() ? @"✅ LOCKED" : @"❌ NULL"],
+                      @[@"Anogs Bypass", [NSString stringWithFormat:@"0x%llX (%d/8)", (unsigned long long)g_AnogsBase, g_PatchedCount], (g_PatchedCount == 8) ? @"✅ ACTIVE 8/8" : @"⏳ WAIT"],
+                      @[@"ESP UWorld", [NSString stringWithFormat:@"0x%llX", (unsigned long long)uw], uw ? @"✅ OK" : @"⏳ IN-LOBBY"],
+                      @[@"GNames Data", [NSString stringWithFormat:@"0x%llX", (unsigned long long)gn], gn ? @"✅ OK" : @"⏳ WAIT"],
+                      @[@"GUObjectArray", [NSString stringWithFormat:@"0x%llX", (unsigned long long)gu], gu ? @"✅ OK" : @"⏳ WAIT"]
+                  ];
+
+                  for (NSArray *r in rows) {
+                      UIView *rowBg = [[UIView alloc] initWithFrame:CGRectMake(10, y, w - 20, 26)];
+                      rowBg.backgroundColor = [UIColor colorWithRed:0.10 green:0.14 blue:0.22 alpha:1.0];
+                      rowBg.layer.cornerRadius = 6;
+
+                      UILabel *c1 = [[UILabel alloc] initWithFrame:CGRectMake(8, 0, 105, 26)];
+                      c1.text = r[0];
+                      c1.textColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0];
+                      c1.font = [UIFont boldSystemFontOfSize:10.5];
+                      [rowBg addSubview:c1];
+
+                      UILabel *c2 = [[UILabel alloc] initWithFrame:CGRectMake(115, 0, w - 220, 26)];
+                      c2.text = r[1];
+                      c2.textColor = [UIColor whiteColor];
+                      c2.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
+                      [rowBg addSubview:c2];
+
+                      UILabel *c3 = [[UILabel alloc] initWithFrame:CGRectMake(w - 102, 0, 76, 26)];
+                      c3.text = r[2];
+                      c3.textAlignment = NSTextAlignmentRight;
+                      c3.textColor = [r[2] containsString:@"✅"] ? [UIColor systemGreenColor] : [UIColor systemYellowColor];
+                      c3.font = [UIFont boldSystemFontOfSize:10];
+                      [rowBg addSubview:c3];
+
+                      [self.contentScroll addSubview:rowBg];
+                      y += 30;
+                  }
+
+                  UIButton *reBtn = [[UIButton alloc] initWithFrame:CGRectMake(10, y + 4, w - 20, 30)];
+                  [reBtn setTitle:[self trKu:@"پشکنین و نوێکردنەوەی ئۆفسێتەکان" en:@"RE-VERIFY & PATCH OFFSETS"] forState:UIControlStateNormal];
+                  reBtn.backgroundColor = [UIColor colorWithRed:0.05 green:0.45 blue:0.35 alpha:1.0];
+                  reBtn.layer.cornerRadius = 8;
+                  reBtn.titleLabel.font = [UIFont boldSystemFontOfSize:11.5];
+                  [reBtn addTarget:self action:@selector(reloadUI) forControlEvents:UIControlEventTouchUpInside];
+                  [self.contentScroll addSubview:reBtn];
+                  y += 42;
+              }
+
+              self.contentScroll.contentSize = CGSizeMake(w, y + 8);
+          }
+
+          - (CGFloat)renderToggleRows:(NSArray *)items width:(CGFloat)w startY:(CGFloat)y accent:(UIColor *)accent {
+              for (NSArray *item in items) {
+                  NSString *key = item[0];
+                  BOOL isOn = [self.toggles[key] boolValue];
+
+                  UIView *row = [[UIView alloc] initWithFrame:CGRectMake(10, y, w - 20, 30)];
+                  row.backgroundColor = [UIColor colorWithRed:0.10 green:0.13 blue:0.20 alpha:1.0];
+                  row.layer.cornerRadius = 7;
+
+                  UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(10, 0, w - 95, 30)];
+                  lbl.text = self.isKurdish ? item[1] : item[2];
+                  lbl.textColor = isOn ? [UIColor whiteColor] : [UIColor lightGrayColor];
+                  lbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+                  [row addSubview:lbl];
+
+                  UISwitch *sw = [[UISwitch alloc] init];
+                  sw.transform = CGAffineTransformMakeScale(0.72, 0.72);
+                  sw.center = CGPointMake(w - 48, 15);
+                  sw.on = isOn;
+                  sw.onTintColor = accent;
+                  sw.accessibilityIdentifier = key;
+                  [sw addTarget:self action:@selector(onSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+                  [row addSubview:sw];
+
+                  [self.contentScroll addSubview:row];
+                  y += 34;
+              }
+              return y;
+          }
+
+          - (void)onSwitchChanged:(UISwitch *)sw {
+              if (sw.accessibilityIdentifier) {
+                  self.toggles[sw.accessibilityIdentifier] = @(sw.isOn);
+                  [self reloadUI];
+              }
+          }
+
+          - (void)toggleMenu {
+              self.menuContainer.hidden = !self.menuContainer.hidden;
+              if (!self.menuContainer.hidden) {
+                  [self reloadUI];
+              }
+          }
+
+          - (void)dragBtn:(UIPanGestureRecognizer *)pan {
+              CGPoint t = [pan translationInView:self.floatingBtn.superview];
+              self.floatingBtn.center = CGPointMake(self.floatingBtn.center.x + t.x, self.floatingBtn.center.y + t.y);
+              [pan setTranslation:CGPointZero inView:self.floatingBtn.superview];
           }
           @end
 
           __attribute__((constructor))
-          static void InitObserverOnly(void) {
-              [[NSNotificationCenter defaultCenter] addObserverForName:UIWindowDidBecomeKeyNotification
-                                                              object:nil
-                                                               queue:[NSOperationQueue mainQueue]
-                                                          usingBlock:^(NSNotification *note) {
-                  UIWindow *win = (UIWindow *)note.object;
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                      [[MamaHalaSafeLoader shared] startAfterWindowReady:win];
-                  });
-              }];
+          static void InitMamaHalaEntry(void) {
+              _dyld_register_func_for_add_image(OnImageAdded);
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  [[MamaHalaCyberMenu shared] pollAndAttach];
+              });
           }
           '''
-          with open("build_src/MamaHalaSafe.mm", "w") as f:
+          with open("build_src/MamaHalaCyber.mm", "w") as f:
               f.write(mm_code)
 
           mk = '''THEOS ?= $(HOME)/theos
@@ -242,7 +521,7 @@ jobs:
           MAMAHALA_INSTALL_PATH = @rpath
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics
           MAMAHALA_CFLAGS = -w -fobjc-arc -Wno-everything
-          MAMAHALA_FILES = MamaHalaSafe.mm
+          MAMAHALA_FILES = MamaHalaCyber.mm
 
           include $(THEOS_MAKE_PATH)/tweak.mk
           '''
@@ -252,7 +531,7 @@ jobs:
           with open("build_src/control", "w") as f:
               f.write("Package: com.mamahala.flash47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP FLASH 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
           EOF
-          python3 make_safe_dylib.py
+          python3 build_hud.py
 
       - name: Compile MAMAHALA.dylib
         run: |
@@ -263,9 +542,9 @@ jobs:
           mkdir -p ../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../output/MAMAHALA.dylib \;
 
-      - name: Upload Fixed MAMAHALA.dylib
+      - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FIXED-DYLIB
+          name: MAMAHALA-CYBER-VIP-DYLIB
           path: output/MAMAHALA.dylib
           if-no-files-found: error
