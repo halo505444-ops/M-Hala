@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Clean Lite SDK for MeemoApp)
+name: Build MAMAHALA Flash 4.7 (Zero Black-Screen Standalone)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Clean Lite-Size ESP, Aimbot & SDK 4.7 for MeemoApp
+      - name: Configure Zero-BlackScreen ESP, Aimbot & SDK 4.7
         run: |
           cat << 'EOF' > configure_lite_project.py
           import os, re, glob
@@ -716,7 +716,7 @@ jobs:
           static UIImageView *iconImageView;
 
           + (void)load {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   InitFlash47Bypass();
                   [[self share] pollAndSetupOverlay];
               });
@@ -736,19 +736,30 @@ jobs:
                   if ([scene isKindOfClass:[UIWindowScene class]]) {
                       UIWindowScene *ws = (UIWindowScene *)scene;
                       for (UIWindow *w in ws.windows) {
-                          if (w.isKeyWindow && !w.hidden) return w;
+                          if (w.isKeyWindow && !w.hidden && w.windowLevel == UIWindowLevelNormal && w.rootViewController != nil) {
+                              return w;
+                          }
                       }
-                      if (ws.windows.firstObject) return ws.windows.firstObject;
+                      for (UIWindow *w in ws.windows) {
+                          if (!w.hidden && w.windowLevel == UIWindowLevelNormal && w.rootViewController != nil) {
+                              return w;
+                          }
+                      }
                   }
               }
-              return [UIApplication sharedApplication].windows.firstObject;
+              for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                  if (!w.hidden && w.windowLevel == UIWindowLevelNormal && w.rootViewController != nil) {
+                      return w;
+                  }
+              }
+              return nil;
           }
 
           - (void)pollAndSetupOverlay {
               InitFlash47Bypass();
               UIWindow *keyWin = [self findTopWindow];
-              if (!keyWin || keyWin.bounds.size.width < 100) {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+              if (!keyWin || keyWin.bounds.size.width < 200 || keyWin.bounds.size.height < 200) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [self pollAndSetupOverlay];
                   });
                   return;
@@ -758,7 +769,9 @@ jobs:
                   _vna = [[metalbiew alloc] init];
                   _vna.view.backgroundColor = [UIColor clearColor];
                   _vna.view.opaque = NO;
+                  _vna.view.layer.opaque = NO;
                   _vna.view.userInteractionEnabled = NO;
+                  _vna.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
               }
 
               if (_vna.view.superview != keyWin) {
@@ -840,7 +853,7 @@ jobs:
           mb = mb.replace("sleep(1);", "// sleep removed")
           mb = mb.replace("bEnableFading", "bAlwaysRelevant")
           mb = mb.replace("->HP", "->Health")
-          mb = mb.replace("self.mtkView.opaque = YES;", "self.mtkView.opaque = NO; self.mtkView.backgroundColor = [UIColor clearColor];")
+          mb = mb.replace("self.mtkView.opaque = YES;", "self.mtkView.opaque = NO; self.mtkView.layer.opaque = NO; self.mtkView.framebufferOnly = NO; self.mtkView.backgroundColor = [UIColor clearColor];")
           mb = mb.replace("MTLClearColorMake(0, 0, 0, 1)", "MTLClearColorMake(0, 0, 0, 0)")
 
           mb = re.sub(
@@ -870,7 +883,7 @@ jobs:
 
           mb = mb.replace(
               "if (GWorld) {",
-              "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
+              "if (GWorld && IsAddressReadable((uintptr_t)GWorld) && IsAddressReadable((uintptr_t)GWorld + 0x30)) {"
           )
 
           def safe_stub_func(code_str, func_name):
@@ -998,43 +1011,43 @@ jobs:
           FOR_RELEASE = 1
           include $(THEOS)/makefiles/common.mk
 
-          TWEAK_NAME = MAMAHALA
+          LIBRARY_NAME = MAMAHALA
 
-          MAMAHALA_INSTALL_PATH = @rpath
+          MAMAHALA_INSTALL_PATH = @executable_path/Frameworks
+          MAMAHALA_USE_SUBSTRATE = 0
           MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
           MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
-          MAMAHALA_LDFLAGS = -Wl,-dead_strip -Wl,-undefined,dynamic_lookup
+          MAMAHALA_LDFLAGS = -Wl,-dead_strip
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
-          include $(THEOS_MAKE_PATH)/tweak.mk
+          include $(THEOS_MAKE_PATH)/library.mk
           '''
           with open(os.path.join(engine_dir, "Makefile"), "w") as f:
               f.write(mk_content)
 
           with open(os.path.join(engine_dir, "control"), "w") as f:
               f.write("Package: com.mamahala.flash47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP FLASH 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
-
-          for old_plist in glob.glob(os.path.join(engine_dir, "*.plist")):
-              os.remove(old_plist)
-          with open(os.path.join(engine_dir, "MAMAHALA.plist"), "w") as f:
-              f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
           EOF
           python3 configure_lite_project.py
 
-      - name: Compile Lite-Size MAMAHALA.dylib
+      - name: Compile & Audit Standalone MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd work_dir/ENGINE
-          make -j4 || (echo "=== LINKER DETAILS ===" && make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
+          make -j4 || (echo "=== EXACT LINKER ERROR ===" && make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
           mkdir -p ../../output
-          find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
+          DYLIB_FILE=$(find .theos -name "MAMAHALA.dylib" | head -n 1)
+          cp -f "$DYLIB_FILE" ../../output/MAMAHALA.dylib
+          ldid -S ../../output/MAMAHALA.dylib
+          echo "=== LINKED LIBRARIES (otool -L) ==="
+          otool -L ../../output/MAMAHALA.dylib
           ls -lh ../../output/MAMAHALA.dylib
 
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FLASH-4.7-MEEMOAPP-LITE
+          name: MAMAHALA-FLASH-4.7-ZERO-BLACKSCREEN
           path: output/MAMAHALA.dylib
           if-no-files-found: error
