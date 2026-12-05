@@ -873,32 +873,17 @@ jobs:
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
           )
 
-          # گۆڕینی ناوەڕۆکی فەنکشنەکانی DrawOutlinedText و DrawTextcan بە پاراستنی پارامیتەرە ئەسڵییەکانی خۆیان
-          def replace_func_body_only(code_str, func_name):
+          # فەنکشنەکانی DrawOutlinedText و DrawTextcan بە فەنکشنی No-Op ئارام دەگۆڕین و هەموو هێڵکارییەکان بە ImGui دەکەین
+          def safe_stub_func(code_str, func_name):
               pattern = r"(void\s+" + func_name + r"\s*\([^)]*\))\s*\{.*?\n\}"
               m = re.search(pattern, code_str, flags=re.DOTALL)
               if not m:
                   return code_str
               sig = m.group(1)
-              new_body = sig + r""" {
-                  if (!Text.IsValid()) return;
-                  std::string s = Text.ToString();
-                  if (s.empty()) return;
-                  ImDrawList *dl = ImGui::GetBackgroundDrawList();
-                  if (!dl) return;
-                  ImVec2 p(Pos.X, Pos.Y);
-                  ImU32 c = IM_COL32((int)(TextColor.R * 255), (int)(TextColor.G * 255), (int)(TextColor.B * 255), (int)(TextColor.A * 255));
-                  ImU32 oc = IM_COL32(0, 0, 0, 220);
-                  dl->AddText(ImVec2(p.x - 1, p.y), oc, s.c_str());
-                  dl->AddText(ImVec2(p.x + 1, p.y), oc, s.c_str());
-                  dl->AddText(ImVec2(p.x, p.y - 1), oc, s.c_str());
-                  dl->AddText(ImVec2(p.x, p.y + 1), oc, s.c_str());
-                  dl->AddText(p, c, s.c_str());
-              }"""
-              return code_str[:m.start()] + new_body + code_str[m.end():]
+              return code_str[:m.start()] + sig + " { }" + code_str[m.end():]
 
-          mb = replace_func_body_only(mb, "DrawOutlinedText")
-          mb = replace_func_body_only(mb, "DrawTextcan")
+          mb = safe_stub_func(mb, "DrawOutlinedText")
+          mb = safe_stub_func(mb, "DrawTextcan")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -1043,7 +1028,7 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd work_dir/ENGINE
-          make -j1 || (echo "=== ERROR DETAILS ===" && make -j1 2>&1 | grep -A 5 "error:" | head -n 45 && exit 1)
+          make -j4 || (echo "=== ERROR DETAILS ===" && make -j1 2>&1 | grep -A 5 "error:" | head -n 45 && exit 1)
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
           ls -lh ../../output/MAMAHALA.dylib
