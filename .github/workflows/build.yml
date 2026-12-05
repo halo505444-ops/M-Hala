@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Zero Black-Screen Standalone)
+name: Build MAMAHALA Flash 4.7 (Safe Boot - No Black Screen)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Zero-BlackScreen ESP, Aimbot & SDK 4.7
+      - name: Configure Safe-Boot ESP, Aimbot & SDK 4.7
         run: |
           cat << 'EOF' > configure_lite_project.py
           import os, re, glob
@@ -317,18 +317,6 @@ jobs:
                   }
               }
 
-              if (!uworld) {
-                  uintptr_t funcAddr = base + (Flash47Offsets::GWorld_Function - 0x100000000ULL);
-                  if (IsAddressReadable(funcAddr)) {
-                      typedef uintptr_t (*GetWorldFn)();
-                      GetWorldFn fn = (GetWorldFn)funcAddr;
-                      uintptr_t res = fn();
-                      if (IsAddressReadable(res)) {
-                          uworld = res;
-                      }
-                  }
-              }
-
               g_Diag.uworldAddr = uworld;
               return uworld;
           }
@@ -387,20 +375,8 @@ jobs:
               return patchedCount;
           }
 
-          static void OnImageAddedCallback(const struct mach_header *mh, intptr_t vmaddr_slide) {
-              Dl_info info;
-              if (dladdr((const void *)mh, &info) && info.dli_fname && strstr(info.dli_fname, "anogs") != NULL) {
-                  ApplyPatchesAtBase((uintptr_t)mh);
-              }
-          }
-
           static inline int InitFlash47Bypass() {
               GetGameBaseAddress();
-              static dispatch_once_t onceToken;
-              dispatch_once(&onceToken, ^{
-                  _dyld_register_func_for_add_image(OnImageAddedCallback);
-              });
-
               uintptr_t anogsBase = GetAnogsBaseAddress();
               if (anogsBase) {
                   return ApplyPatchesAtBase(anogsBase);
@@ -420,7 +396,7 @@ jobs:
               bool isKurdish      = true;
               int activeTab       = 0;
 
-              bool espEnable      = true;
+              bool espEnable      = false;
               bool espEnemies     = true;
               bool espBox         = true;
               bool espSkeleton    = true;
@@ -531,7 +507,7 @@ jobs:
                   ImGui::TableSetColumnIndex(1); ImGui::Text("Base: 0x%llX (%d/8)", (unsigned long long)g_Diag.anogsBase, g_Diag.patchedAnogsCount);
                   ImGui::TableSetColumnIndex(2);
                   if (g_Diag.patchedAnogsCount == 8) ImGui::TextColored(okCol, "ACTIVE 8/8");
-                  else if (g_Diag.anogsBase != 0)   ImGui::TextColored(waitCol, "PARTIAL %d/8", g_Diag.patchedAnogsCount);
+                  else if (g_Diag.anogsBase != 0)   ImGui::TextColored(waitCol, "READY %d/8", g_Diag.patchedAnogsCount);
                   else                              ImGui::TextColored(failCol, "WAITING");
 
                   ImGui::TableNextRow();
@@ -546,7 +522,7 @@ jobs:
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX / 0x%llX", (unsigned long long)g_Diag.gnamesAddr, (unsigned long long)g_Diag.guobjectAddr);
                   ImGui::TableSetColumnIndex(2);
                   if (g_Diag.gnamesAddr != 0 && g_Diag.guobjectAddr != 0) ImGui::TextColored(okCol, "OK (ACTIVE)");
-                  else ImGui::TextColored(waitCol, "LOADING");
+                  else ImGui::TextColored(waitCol, "STANDBY");
 
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("LocalPlayer");
@@ -687,7 +663,7 @@ jobs:
                           g_Diag.anogsDetails[4] ? "OK" : "X", g_Diag.anogsDetails[5] ? "OK" : "X",
                           g_Diag.anogsDetails[6] ? "OK" : "X", g_Diag.anogsDetails[7] ? "OK" : "X");
                       ImGui::Spacing();
-                      if (ImGui::Button(Tr("پشکنین و نوێکردنەوەی ئۆفسێتەکان", "RE-VERIFY & PATCH ALL OFFSETS"), ImVec2(-1, 30))) {
+                      if (ImGui::Button(Tr("پشکنین و چالاککردنی بايپاس و ئۆفسێت", "VERIFY OFFSETS & PATCH ANOGS"), ImVec2(-1, 30))) {
                           GetFlash47UWorld();
                           InitFlash47Bypass();
                       }
@@ -716,8 +692,9 @@ jobs:
           static UIImageView *iconImageView;
 
           + (void)load {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  InitFlash47Bypass();
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  GetGameBaseAddress();
+                  GetAnogsBaseAddress();
                   [[self share] pollAndSetupOverlay];
               });
           }
@@ -756,7 +733,6 @@ jobs:
           }
 
           - (void)pollAndSetupOverlay {
-              InitFlash47Bypass();
               UIWindow *keyWin = [self findTopWindow];
               if (!keyWin || keyWin.bounds.size.width < 200 || keyWin.bounds.size.height < 200) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -871,19 +847,19 @@ jobs:
 
           mb = re.sub(
               r"UWorld\s*\*\s*GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)GetFlash47UWorld();",
+              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0);",
               mb
           )
           mb = re.sub(
               r"auto\s+GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)GetFlash47UWorld();",
+              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0);",
               mb
           )
-          mb = mb.replace("UWorld::GetWorld()", "((UWorld *)GetFlash47UWorld())")
+          mb = mb.replace("UWorld::GetWorld()", "((UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0))")
 
           mb = mb.replace(
               "if (GWorld) {",
-              "if (GWorld && IsAddressReadable((uintptr_t)GWorld) && IsAddressReadable((uintptr_t)GWorld + 0x30)) {"
+              "if (g_MHConfig.espEnable && GWorld && IsAddressReadable((uintptr_t)GWorld) && IsAddressReadable((uintptr_t)GWorld + 0x30)) {"
           )
 
           def safe_stub_func(code_str, func_name):
@@ -902,7 +878,6 @@ jobs:
               if (!s_mhLogoTex && self.device) {
                   s_mhLogoTex = CreateTextureFromMemory(self.device, g_FlashLogoData, g_FlashLogoSize);
               }
-              GetFlash47UWorld();
               ESPPlayer = g_MHConfig.espEnable;
               Config.ESPMenu.Enemies = g_MHConfig.espEnemies;
               Config.ESPMenu.Box = g_MHConfig.espBox;
@@ -938,13 +913,12 @@ jobs:
               mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
 
           new_obbbbl = r'''long obbbbl() {
-              long addr = getRealOffset(0x10ADAB470);
-              g_Diag.guobjectAddr = (uintptr_t)addr;
-              return addr;
+              return 0;
           }'''
           mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
 
           new_gnames = r'''TNameEntryArray *GetGNames() {
+              if (!g_MHConfig.espEnable) return 0;
               uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x105395D00 - 0x100000000ULL);
               if (IsAddressReadable(fnAddr)) {
                   TNameEntryArray *res = ((TNameEntryArray *(*)())fnAddr)();
@@ -960,7 +934,7 @@ jobs:
           }'''
           mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
 
-          vip_powers_code = r'''if (localPlayer && IsAddressReadable((uintptr_t)localPlayer)) {
+          vip_powers_code = r'''if (g_MHConfig.espEnable && localPlayer && IsAddressReadable((uintptr_t)localPlayer)) {
                           g_Diag.localPlayerAddr = (uintptr_t)localPlayer;
                           if (localPlayer->CharacterMovement && IsAddressReadable((uintptr_t)localPlayer->CharacterMovement)) {
                               if (g_MHConfig.vipFullFly) {
@@ -1031,7 +1005,7 @@ jobs:
           EOF
           python3 configure_lite_project.py
 
-      - name: Compile & Audit Standalone MAMAHALA.dylib
+      - name: Compile & Audit Safe-Boot MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -1041,13 +1015,12 @@ jobs:
           DYLIB_FILE=$(find .theos -name "MAMAHALA.dylib" | head -n 1)
           cp -f "$DYLIB_FILE" ../../output/MAMAHALA.dylib
           ldid -S ../../output/MAMAHALA.dylib
-          echo "=== LINKED LIBRARIES (otool -L) ==="
           otool -L ../../output/MAMAHALA.dylib
           ls -lh ../../output/MAMAHALA.dylib
 
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FLASH-4.7-ZERO-BLACKSCREEN
+          name: MAMAHALA-FLASH-4.7-SAFEBOOT
           path: output/MAMAHALA.dylib
           if-no-files-found: error
