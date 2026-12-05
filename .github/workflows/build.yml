@@ -975,6 +975,10 @@ jobs:
               FVector USceneComponent::K2_GetComponentLocation() {
                   return this->RelativeLocation;
               }
+              FVector AActor::K2_GetActorLocation() {
+                  if (this->RootComponent) return this->RootComponent->RelativeLocation;
+                  return FVector(0.0f, 0.0f, 0.0f);
+              }
               FVector AActor::GetActorForwardVector() {
                   if (!this->RootComponent) return FVector(1.0f, 0.0f, 0.0f);
                   float pitch = this->RootComponent->RelativeRotation.Pitch * (3.14159265f / 180.0f);
@@ -983,6 +987,9 @@ jobs:
                   return FVector(cp * std::cos(yaw), cp * std::sin(yaw), std::sin(pitch));
               }
               void UGameplayStatics::GetAllActorsOfClass(UObject* WorldContextObject, UClass* ActorClass, TArray<AActor*>* OutActors) {
+              }
+              bool UGameplayStatics::ProjectWorldToScreen(APlayerController* Player, const FVector& WorldPosition, bool bPlayerViewportRelative, FVector2D* ScreenPosition) {
+                  return false;
               }
           }
           '''
