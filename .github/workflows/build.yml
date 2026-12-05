@@ -39,23 +39,18 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 0. چاککردنی هەڵەکانی کۆمپایل لە UE4.h و Reachability.m
-          ue4_path = os.path.join(esp_dir, "UE4.h")
-          if os.path.exists(ue4_path):
-              with open(ue4_path, "r", errors="ignore") as f:
-                  ue4_txt = f.read()
-              ue4_txt = ue4_txt.replace('#import "../SDK.hpp"', '#import "../SDK/SDK.hpp"')
-              ue4_txt = ue4_txt.replace('#include "../SDK.hpp"', '#include "../SDK/SDK.hpp"')
-              with open(ue4_path, "w") as f:
-                  f.write(ue4_txt)
-
-          reach_path = os.path.join(engine_dir, "authcheatbot", "Reachability.m")
-          if os.path.exists(reach_path):
-              with open(reach_path, "r", errors="ignore") as f:
-                  reach_txt = f.read()
-              reach_txt = reach_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
-              with open(reach_path, "w") as f:
-                  f.write(reach_txt)
+          # 0. چاککردنی ڕێچکەی SDK.hpp و Reachability لە هەموو فایلەکانی پڕۆژەکەدا (لەوانەش metalbiew.h و UE4.h)
+          for root, _, files in os.walk(engine_dir):
+              for fname in files:
+                  if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
+                      fpath = os.path.join(root, fname)
+                      with open(fpath, "r", errors="ignore") as f:
+                          txt = f.read()
+                      new_txt = txt.replace('"../SDK.hpp"', '"../SDK/SDK.hpp"')
+                      new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
+                      if new_txt != txt:
+                          with open(fpath, "w") as f:
+                              f.write(new_txt)
 
           # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
@@ -300,7 +295,6 @@ jobs:
               if (!base) return 0;
 
               uintptr_t uworld = 0;
-              // ١. تاقیکردنەوەی پۆینتەری ڕاستەوخۆی GWorld_Data (0x10ADA84A8)
               uintptr_t dataAddr = base + (Flash47Offsets::GWorld_Data - 0x100000000ULL);
               if (IsAddressReadable(dataAddr)) {
                   uintptr_t ptr1 = SafeRead<uintptr_t>(dataAddr);
@@ -309,7 +303,6 @@ jobs:
                   }
               }
 
-              // ٢. ئەگەر GWorld_Data بەتاڵ بوو، فەنکشنی GWorld_Function (0x10223C1A4) بانگ دەکرێت بە پارێزراوی
               if (!uworld) {
                   uintptr_t funcAddr = base + (Flash47Offsets::GWorld_Function - 0x100000000ULL);
                   if (IsAddressReadable(funcAddr)) {
@@ -460,7 +453,6 @@ jobs:
               bool isKurdish      = true;
               int activeTab       = 0;
 
-              // بەشی ١: SAFE PLAY
               bool espEnable      = true;
               bool espEnemies     = true;
               bool espBox         = true;
@@ -480,7 +472,6 @@ jobs:
               float aimFov        = 110.0f;
               float aimSmooth     = 7.0f;
 
-              // بەشی ٢: VIP FULL
               bool vipFullFly     = false;
               float flySpeed      = 600.0f;
               bool vipSuperSpeed  = false;
@@ -568,7 +559,6 @@ jobs:
                   ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 85.0f);
                   ImGui::TableHeadersRow();
 
-                  // 1. Anogs Anti-Ban
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("Anogs Bypass");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("Base: 0x%llX (%d/8)", (unsigned long long)g_Diag.anogsBase, g_Diag.patchedAnogsCount);
@@ -577,7 +567,6 @@ jobs:
                   else if (g_Diag.anogsBase != 0)   ImGui::TextColored(waitCol, "PARTIAL %d/8", g_Diag.patchedAnogsCount);
                   else                              ImGui::TextColored(failCol, "WAITING");
 
-                  // 2. UWorld / GWorld
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("ESP UWorld");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.uworldAddr);
@@ -585,7 +574,6 @@ jobs:
                   if (g_Diag.uworldAddr != 0) ImGui::TextColored(okCol, "OK (LOCKED)");
                   else                        ImGui::TextColored(failCol, "NULL / WAIT");
 
-                  // 3. GNames & GUObject
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("GNames / UObj");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX / 0x%llX", (unsigned long long)g_Diag.gnamesAddr, (unsigned long long)g_Diag.guobjectAddr);
@@ -593,7 +581,6 @@ jobs:
                   if (g_Diag.gnamesAddr != 0 && g_Diag.guobjectAddr != 0) ImGui::TextColored(okCol, "OK (ACTIVE)");
                   else ImGui::TextColored(waitCol, "LOADING");
 
-                  // 4. LocalPlayer & Actors
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("LocalPlayer / ESP");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX | Actors: %d", (unsigned long long)g_Diag.localPlayerAddr, g_Diag.visibleActorsCount);
@@ -866,7 +853,6 @@ jobs:
               "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
           )
 
-          # چاککردنی خوێندنەوەی UWorld لەناو metalbiew.mm بۆ ئەوەی هیچ کڕاشێک ڕوونەدات
           mb = re.sub(
               r"UWorld\s*\*\s*GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
               "UWorld *GWorld = (UWorld *)GetFlash47UWorld();",
@@ -879,7 +865,6 @@ jobs:
           )
           mb = mb.replace("UWorld::GetWorld()", "((UWorld *)GetFlash47UWorld())")
 
-          # دڵنیابوونەوە لەوەی GWorld پێش بەکارهێنان پشکنینی سەیفی بۆ دەکرێت
           mb = mb.replace(
               "if (GWorld) {",
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
