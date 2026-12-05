@@ -13,8 +13,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Theos & iOS SDK
+      - name: Setup Theos, ldid & iOS SDK
         run: |
+          brew install ldid
           export THEOS=$HOME/theos
           rm -rf $THEOS
           git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
@@ -1046,6 +1047,7 @@ jobs:
       - name: Compile MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd work_dir/ENGINE
           make -j4
           mkdir -p ../../output
