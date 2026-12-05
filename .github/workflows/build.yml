@@ -13,101 +13,33 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Theos, ldid & iOS SDK
+      - name: Setup Theos & iOS SDK
         run: |
-          set -e
           export THEOS=$HOME/theos
-          rm -rf "$THEOS"
-          git clone --depth=1 --recursive https://github.com/theos/theos.git "$THEOS"
-          rm -rf "$THEOS/sdks"
-          git clone --depth=1 https://github.com/theos/sdks.git "$THEOS/sdks"
-          mkdir -p "$THEOS/bin"
-          if ! command -v ldid >/dev/null 2>&1; then
-            brew install ldid || true
-          fi
-          if ! command -v ldid >/dev/null 2>&1; then
-            curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_arm64 -o "$THEOS/bin/ldid" || \
-            curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o "$THEOS/bin/ldid"
-            chmod +x "$THEOS/bin/ldid"
-          fi
-          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          rm -rf $THEOS
+          git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
+          rm -rf $THEOS/sdks
+          git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
 
       - name: Extract Project & MUELLER SDK 4.7 (Preserve Folder Structure)
         run: |
-          set -e
-          rm -rf work_dir sdk_tmp
-          mkdir -p work_dir/ENGINE/SDK sdk_tmp
-
           unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
+          mkdir -p work_dir/ENGINE/SDK
           unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
-
-          rm -rf sdk_tmp/__MACOSX work_dir/__MACOSX
-
-          SDK_SRC_DIR="sdk_tmp"
-          SUB_COUNT=$(find sdk_tmp -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
-          FIRST_ENTRY=$(find sdk_tmp -mindepth 1 -maxdepth 1 | head -n 1)
-
-          if [ "$SUB_COUNT" -eq 1 ] && [ -d "$FIRST_ENTRY" ]; then
-            SDK_SRC_DIR="$FIRST_ENTRY"
-          fi
-
-          echo "Copying SDK from: $SDK_SRC_DIR"
-          cp -R "$SDK_SRC_DIR/." "work_dir/ENGINE/SDK/"
+          SDK_HPP_FILE=$(find sdk_tmp -name "SDK.hpp" | head -n 1)
+          SDK_HPP_DIR=$(dirname "$SDK_HPP_FILE")
+          cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Offsets, ESP & Verify
+      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), Anti-Ban & Cyber Menu
         run: |
           cat << 'EOF' > configure_flash.py
-          import os, re, glob, shutil
+          import os, re, glob
 
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
-          imgui_dir = os.path.join(esp_dir, "imgui")
-          sdk_dir = os.path.join(engine_dir, "SDK")
-          auth_dir = os.path.join(engine_dir, "authcheatbot")
-          os.makedirs(esp_dir, exist_ok=True)
-          os.makedirs(sdk_dir, exist_ok=True)
 
-          sdk_hpp_found = None
-          for root, _, files in os.walk(engine_dir):
-              if "SDK.hpp" in files:
-                  sdk_hpp_found = os.path.join(root, "SDK.hpp")
-                  break
-
-          if sdk_hpp_found:
-              target_engine_sdk_hpp = os.path.join(engine_dir, "SDK.hpp")
-              target_sdk_sub_hpp = os.path.join(sdk_dir, "SDK.hpp")
-              if os.path.abspath(sdk_hpp_found) != os.path.abspath(target_engine_sdk_hpp):
-                  shutil.copy2(sdk_hpp_found, target_engine_sdk_hpp)
-              if not os.path.exists(target_sdk_sub_hpp):
-                  shutil.copy2(sdk_hpp_found, target_sdk_sub_hpp)
-
-          for root, _, files in os.walk(engine_dir):
-              if os.path.abspath(root).startswith(os.path.abspath(imgui_dir)):
-                  continue
-              for fname in files:
-                  if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
-                      fpath = os.path.join(root, fname)
-                      with open(fpath, "r", errors="ignore") as f:
-                          content = f.read()
-                      updated = content.replace('../SDK.hpp', 'SDK.hpp')
-                      updated = re.sub(r'#(import|include)\s*<netinet6/in6\.h>', r'#\1 <netinet/in.h>', updated)
-                      updated = re.sub(r'#(import|include)\s*"netinet6/in6\.h"', r'#\1 <netinet/in.h>', updated)
-                      if updated != content:
-                          with open(fpath, "w") as f:
-                              f.write(updated)
-
-          reachability_path = os.path.join(auth_dir, "Reachability.m")
-          if os.path.exists(reachability_path):
-              with open(reachability_path, "r", errors="ignore") as f:
-                  r_txt = f.read()
-              r_txt = r_txt.replace("self.reachableBlock          = nil;\n", "")
-              r_txt = r_txt.replace("self.unreachableBlock        = nil;\n", "")
-              r_txt = r_txt.replace("self.reachabilityBlock       = nil;\n", "")
-              r_txt = r_txt.replace("self.reachabilitySerialQueue = nil;\n", "")
-              with open(reachability_path, "w") as f:
-                  f.write(r_txt)
-
+          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -115,21 +47,16 @@ jobs:
                       logo_path = f
                       break
 
-          if os.path.exists(logo_path):
-              with open(logo_path, "rb") as f:
-                  logo_bytes = f.read()
-          else:
-              logo_bytes = b""
+          with open(logo_path, "rb") as f:
+              logo_bytes = f.read()
 
           hex_array = ", ".join(f"0x{b:02X}" for b in logo_bytes)
           with open(os.path.join(esp_dir, "FlashLogo.h"), "w") as out:
               out.write("#pragma once\n")
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
-              if len(logo_bytes) > 0:
-                  out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
-              else:
-                  out.write("static const unsigned char g_FlashLogoData[1] = { 0x00 };\n")
+              out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
+          # 2. چارەسەرکەری پیتە لکاوەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = '''#pragma once
           #include <string>
           #include <vector>
@@ -144,43 +71,43 @@ jobs:
 
           static const std::unordered_map<uint32_t, GlyphForms>& GetKurdishGlyphMap() {
               static const std::unordered_map<uint32_t, GlyphForms> m = {
-                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},
-                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}},
-                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}},
-                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},
-                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},
-                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},
-                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},
-                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},
-                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},
-                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},
-                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}},
-                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}},
-                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}},
-                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}},
-                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}},
-                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},
-                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},
-                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},
-                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},
-                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},
-                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},
-                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},
-                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},
-                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},
-                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},
-                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
-                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
-                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},
-                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},
-                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},
-                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},
-                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}},
-                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}},
-                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}},
-                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},
-                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},
-                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}
+                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},  // ئ
+                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}}, // ا
+                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}}, // آ
+                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},  // ب
+                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},  // پ
+                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},  // ت
+                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},  // ج
+                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},  // چ
+                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},  // ح
+                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},  // خ
+                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}}, // د
+                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}}, // ر
+                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}}, // ڕ
+                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}}, // ز
+                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}}, // ژ
+                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},  // س
+                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},  // ش
+                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},  // ع
+                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},  // غ
+                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},  // ف
+                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},  // ڤ
+                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},  // ق
+                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},  // ک
+                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},  // ك
+                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},  // گ
+                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ل
+                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ڵ
+                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},  // م
+                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},  // ن
+                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},  // ه
+                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},  // ھ
+                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}}, // ە
+                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}}, // و
+                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}}, // ۆ
+                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},  // ی
+                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},  // ي
+                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}   // ێ
               };
               return m;
           }
@@ -285,6 +212,7 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
+          # 3. فایلی ئۆفسێتەکانی فلاش 4.7.0 (com.tencent.igfit) + چاودێریکردنی خودکاری anogs
           bypass_code = '''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -292,177 +220,143 @@ jobs:
           #import <mach-o/dyld.h>
           #import <libkern/OSCacheControl.h>
           #import <dlfcn.h>
-          #import <cstring>
           #import "FlashLogo.h"
 
-          namespace Flash47 {
-              static constexpr uintptr_t GUObjectArray    = 0x10ADAB470;
-              static constexpr uintptr_t GName_Function   = 0x105395D00;
-              static constexpr uintptr_t GName_Data       = 0x10ADAA458;
-              static constexpr uintptr_t GWorld_Function  = 0x10223C1A4;
-              static constexpr uintptr_t GWorld_Data      = 0x10ADA84A8;
-              static constexpr uintptr_t ActorArray_Decry = 0x10652B208;
+          namespace Flash47Offsets {
+              static constexpr uintptr_t GUObjectArray      = 0x10ADAB470;
+              static constexpr uintptr_t GName_Function     = 0x105395D00;
+              static constexpr uintptr_t GName_Data         = 0x10ADAA458;
+              static constexpr uintptr_t GWorld_Function    = 0x10223C1A4;
+              static constexpr uintptr_t GWorld_Data        = 0x10ADA84A8;
+              static constexpr uintptr_t ActorArray_Decry   = 0x10652B208;
           }
 
           static int g_PatchedAnogsCount = 0;
-          static int g_VerifiedAnogsCount = 0;
-          static bool g_IsFlashTarget = false;
 
-          static inline UIWindow* GetActiveWindowSafe() {
-              UIWindow *keyWin = nil;
-              if (@available(iOS 13.0, *)) {
+          static inline void ShowFlashAlert(NSString *reason, UIColor *borderColor) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  UIWindow *keyWin = nil;
                   for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
                       if (scene.activationState == UISceneActivationStateForegroundActive) {
                           for (UIWindow *w in scene.windows) {
-                              if (w.isKeyWindow) return w;
-                              if (!keyWin) keyWin = w;
+                              if (w.isKeyWindow) { keyWin = w; break; }
                           }
                       }
                   }
-              }
-              if (!keyWin) {
-                  keyWin = [UIApplication sharedApplication].keyWindow;
-              }
-              return keyWin;
-          }
-
-          static inline void ShowMamaHalaAlert(NSString *msg) {
-              dispatch_async(dispatch_get_main_queue(), ^{
-                  UIWindow *keyWin = GetActiveWindowSafe();
                   if (!keyWin) return;
-                  UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(24, 46, MAX(120.0, keyWin.bounds.size.width - 48), 28)];
-                  lbl.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.85];
-                  lbl.textColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0];
-                  lbl.font = [UIFont boldSystemFontOfSize:12];
-                  lbl.textAlignment = NSTextAlignmentCenter;
-                  lbl.layer.cornerRadius = 7;
-                  lbl.layer.borderWidth = 1.0;
-                  lbl.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:0.85].CGColor;
-                  lbl.clipsToBounds = YES;
-                  lbl.text = [NSString stringWithFormat:@"⚡ MAMAHALA: %@", msg];
-                  [keyWin addSubview:lbl];
+
+                  UILabel *alertLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, 48, keyWin.bounds.size.width - 40, 28)];
+                  alertLbl.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.80];
+                  alertLbl.textColor = borderColor;
+                  alertLbl.font = [UIFont boldSystemFontOfSize:12];
+                  alertLbl.textAlignment = NSTextAlignmentCenter;
+                  alertLbl.layer.cornerRadius = 6;
+                  alertLbl.layer.borderWidth = 1.0;
+                  alertLbl.layer.borderColor = borderColor.CGColor;
+                  alertLbl.clipsToBounds = YES;
+                  alertLbl.text = [NSString stringWithFormat:@"⚡ MAMAHALA: %@", reason];
+                  [keyWin addSubview:alertLbl];
+
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                      [lbl removeFromSuperview];
+                      [alertLbl removeFromSuperview];
                   });
               });
           }
 
-          static inline bool IsValidReadAddr(uintptr_t addr, size_t len = 8) {
-              if (!addr || addr < 0x100000000ULL) return false;
-              vm_size_t outSize = 0;
-              vm_region_basic_info_data_64_t info;
-              mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-              mach_port_t objName = MACH_PORT_NULL;
-              vm_address_t regionAddr = addr;
-              kern_return_t kr = vm_region_64(mach_task_self(), &regionAddr, &outSize, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &objName);
-              if (objName != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), objName);
-              if (kr != KERN_SUCCESS) return false;
-              if (addr < regionAddr || (addr + len) > (regionAddr + outSize)) return false;
-              return (info.protection & VM_PROT_READ) != 0;
-          }
-
-          static inline uintptr_t GetImageBaseByName(const char *imageSubstr) {
+          static inline uintptr_t GetAnogsBaseAddress() {
               uint32_t count = _dyld_image_count();
               for (uint32_t i = 0; i < count; i++) {
                   const char *name = _dyld_get_image_name(i);
-                  if (name && strstr(name, imageSubstr) != NULL) {
+                  if (name && strstr(name, "anogs") != NULL) {
                       return (uintptr_t)_dyld_get_image_header(i);
                   }
               }
               return 0;
           }
 
-          static inline bool WriteAndVerifyMemoryBytes(uintptr_t addr, const void *data, size_t len) {
-              if (!addr || !data || len == 0 || !IsValidReadAddr(addr, len)) return false;
+          static inline bool PatchAnogsReturnZero(uintptr_t base, uintptr_t offset) {
+              if (!base) return false;
+              uintptr_t target = base + offset;
               vm_size_t pageSize = vm_page_size;
-              uintptr_t pageStart = addr & ~(pageSize - 1);
+              uintptr_t pageStart = target & ~(pageSize - 1);
+
               kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
               if (kr != KERN_SUCCESS) return false;
-              memcpy((void *)addr, data, len);
+
+              uint32_t insns[2] = {
+                  0xD2800000, // MOV X0, #0
+                  0xD65F03C0  // RET
+              };
+              memcpy((void *)target, insns, sizeof(insns));
+
               vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
-              sys_icache_invalidate((void *)addr, len);
-              if (!IsValidReadAddr(addr, len)) return false;
-              return std::memcmp((const void *)addr, data, len) == 0;
+              sys_icache_invalidate((void *)target, sizeof(insns));
+              return true;
           }
 
-          static inline int VerifyAnogsAtBase(uintptr_t anogsBase) {
-              if (!anogsBase || !IsValidReadAddr(anogsBase, 0x120000)) return 0;
-              const uintptr_t antiBanOffsets[] = {
-                  0x3d9b8,
-                  0x489f4,
-                  0x6d2e4,
-                  0x941b8,
-                  0xf6f78,
-                  0x105c1c,
-                  0x113288,
-                  0x113a48
+          static inline int ApplyPatchesAtBase(uintptr_t anogsBase) {
+              if (!anogsBase) return 0;
+
+              const uintptr_t anogsChecks[] = {
+                  0x3d9b8,  // tdm_report
+                  0x489f4,  // cheat_open_id
+                  0x6d2e4,  // crack_scaner_objvm
+                  0x941b8,  // scan_engine_objvm
+                  0xf6f78,  // wild scan
+                  0x105c1c, // shell_report
+                  0x113288, // ms_data_crc & inline_hook
+                  0x113a48  // ms_scan_start
               };
-              uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 };
-              int verified = 0;
-              for (size_t i = 0; i < 8; i++) {
-                  uintptr_t target = anogsBase + antiBanOffsets[i];
-                  if (IsValidReadAddr(target, sizeof(stub)) && std::memcmp((const void *)target, stub, sizeof(stub)) == 0) {
-                      verified++;
+
+              int patchedCount = 0;
+              size_t total = sizeof(anogsChecks) / sizeof(anogsChecks[0]);
+              for (size_t i = 0; i < total; i++) {
+                  if (PatchAnogsReturnZero(anogsBase, anogsChecks[i])) {
+                      patchedCount++;
                   }
               }
-              g_VerifiedAnogsCount = verified;
-              return verified;
+              g_PatchedAnogsCount = patchedCount;
+              return patchedCount;
           }
 
-          static inline int PatchAnogsAtBase(uintptr_t anogsBase) {
-              if (!anogsBase || !IsValidReadAddr(anogsBase, 0x120000)) return 0;
-              const uintptr_t antiBanOffsets[] = {
-                  0x3d9b8,
-                  0x489f4,
-                  0x6d2e4,
-                  0x941b8,
-                  0xf6f78,
-                  0x105c1c,
-                  0x113288,
-                  0x113a48
-              };
-              uint32_t stub[2] = { 0xD2800000, 0xD65F03C0 };
-              int ok = 0;
-              for (size_t i = 0; i < 8; i++) {
-                  if (WriteAndVerifyMemoryBytes(anogsBase + antiBanOffsets[i], stub, sizeof(stub))) ok++;
-              }
-              g_PatchedAnogsCount = ok;
-              VerifyAnogsAtBase(anogsBase);
-              return ok;
-          }
-
-          static void OnAnogsImageLoaded(const struct mach_header *mh, intptr_t vmaddr_slide) {
-              if (!g_IsFlashTarget || !mh) return;
+          static void OnImageAddedCallback(const struct mach_header *mh, intptr_t vmaddr_slide) {
               Dl_info info;
               if (dladdr((const void *)mh, &info) && info.dli_fname && strstr(info.dli_fname, "anogs") != NULL) {
-                  PatchAnogsAtBase((uintptr_t)mh);
+                  int count = ApplyPatchesAtBase((uintptr_t)mh);
+                  if (count == 8) {
+                      ShowFlashAlert(@"Bypass Active (8/8)", [UIColor systemGreenColor]);
+                  } else {
+                      ShowFlashAlert([NSString stringWithFormat:@"Bypass Partial (%d/8)", count], [UIColor systemRedColor]);
+                  }
               }
           }
 
-          static inline int ApplyFlashAnogsAntiBan() {
-              NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
-              if (![bid isEqualToString:@"com.tencent.igfit"]) {
-                  g_IsFlashTarget = false;
+          static inline int InitFlash47Bypass() {
+              NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier];
+              if (![bundleID isEqualToString:@"com.tencent.igfit"]) {
                   return 0;
               }
-              g_IsFlashTarget = true;
+
               static dispatch_once_t onceToken;
               dispatch_once(&onceToken, ^{
-                  _dyld_register_func_for_add_image(OnAnogsImageLoaded);
+                  _dyld_register_func_for_add_image(OnImageAddedCallback);
               });
-              uintptr_t anogsBase = GetImageBaseByName("anogs");
-              int n = anogsBase ? PatchAnogsAtBase(anogsBase) : g_PatchedAnogsCount;
-              static bool s_alertShown = false;
-              if (n > 0 && !s_alertShown) {
-                  s_alertShown = true;
-                  ShowMamaHalaAlert([NSString stringWithFormat:@"ANOGS PATCHED & VERIFIED (%d/8)", g_VerifiedAnogsCount]);
+
+              uintptr_t anogsBase = GetAnogsBaseAddress();
+              if (anogsBase) {
+                  int count = ApplyPatchesAtBase(anogsBase);
+                  if (count < 8) {
+                      ShowFlashAlert([NSString stringWithFormat:@"Bypass Partial (%d/8)", count], [UIColor systemRedColor]);
+                  }
+                  return count;
               }
-              return n;
+              return g_PatchedAnogsCount;
           }
           '''
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
+          # 4. دیزاینی تەکنەلۆجیای پێشکەوتوو (Cyber-HUD) + کوردی سۆرانی و English + دوو بەشی SAFE PLAY و VIP FULL
           menu_code = '''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -472,6 +366,7 @@ jobs:
               bool isKurdish      = true;
               int activeTab       = 0;
 
+              // بەشی ١: SAFE PLAY (تەنها شتە سەیفەکان)
               bool espEnable      = true;
               bool espEnemies     = true;
               bool espBox         = true;
@@ -491,6 +386,7 @@ jobs:
               float aimFov        = 110.0f;
               float aimSmooth     = 7.0f;
 
+              // بەشی ٢: VIP FULL (فوول فڕی، سورعەت و هەموو تایبەتمەندییەکان)
               bool vipFullFly     = false;
               float flySpeed      = 600.0f;
               bool vipSuperSpeed  = false;
@@ -606,10 +502,10 @@ jobs:
                   }
                   ImGui::PopStyleColor();
 
-                  if (g_VerifiedAnogsCount >= 8) {
-                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("MAMAHALA ئەنتی-بان: 8/8 پشتڕاستکراو  |  com.tencent.igfit", "MAMAHALA ANTI-BAN: 8/8 VERIFIED  |  com.tencent.igfit"));
+                  if (g_PatchedAnogsCount >= 8) {
+                      ImGui::TextColored(ImVec4(0.05f, 0.98f, 0.62f, 1.0f), "%s", Tr("MAMAHALA ئەنتی-بان: 8/8 چالاکە  |  com.tencent.igfit", "MAMAHALA ANTI-BAN: 8/8 ACTIVE  |  com.tencent.igfit"));
                   } else {
-                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("MAMAHALA ئەنتی-بان پشتڕاستکراو", "MAMAHALA VERIFIED"), g_VerifiedAnogsCount);
+                      ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.40f, 1.0f), "%s (%d/8)", Tr("MAMAHALA ئەنتی-بان", "MAMAHALA ANTI-BAN"), g_PatchedAnogsCount);
                   }
                   ImGui::Spacing();
 
@@ -685,9 +581,9 @@ jobs:
                       }
 
                       ImGui::Spacing();
-                      if (ImGui::Button(Tr("پشکنین و نوێکردنەوەی 8 پاتچ", "VERIFY & RE-PATCH 8/8 ANTI-BAN"), ImVec2(-1, 28))) {
-                          int n = ApplyFlashAnogsAntiBan();
-                          ShowMamaHalaAlert([NSString stringWithFormat:@"VERIFIED (%d/8)", g_VerifiedAnogsCount > 0 ? g_VerifiedAnogsCount : n]);
+                      if (ImGui::Button(Tr("نوێکردنەوەی 8 پاتچی MAMAHALA", "RE-PATCH 8/8 MAMAHALA ANTI-BAN"), ImVec2(-1, 28))) {
+                          int n = InitFlash47Bypass();
+                          ShowFlashAlert([NSString stringWithFormat:@"ANTI-BAN SYNCED (%d/8)", n], n == 8 ? [UIColor systemGreenColor] : [UIColor systemRedColor]);
                       }
                   }
                   ImGui::EndChild();
@@ -698,6 +594,7 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
+          # 5. نوێکردنەوەی PubgLoad.mm بۆ بەکارهێنانی لۆگۆی IMG_5339.JPG و ناوی MAMAHALA
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = '''#import "PubgLoad.h"
@@ -714,9 +611,9 @@ jobs:
           static UIImageView *iconImageView;
 
           + (void)load {
-              ApplyFlashAnogsAntiBan();
+              InitFlash47Bypass();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  ApplyFlashAnogsAntiBan();
+                  InitFlash47Bypass();
                   [[self share] initTapGes];
               });
           }
@@ -732,7 +629,16 @@ jobs:
 
           - (void)initTapGes {
               if (iconImageView) return;
-              UIWindow *keyWin = GetActiveWindowSafe();
+              UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
+              if (!keyWin) {
+                  for (UIWindowScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                      if (scene.activationState == UISceneActivationStateForegroundActive) {
+                          for (UIWindow *w in scene.windows) {
+                              if (w.isKeyWindow) { keyWin = w; break; }
+                          }
+                      }
+                  }
+              }
               if (!keyWin) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [self initTapGes];
@@ -759,24 +665,14 @@ jobs:
               if (!_vna) {
                   _vna = [[metalbiew alloc] init];
               }
-              if (_vna && _vna.view) {
-                  _vna.view.backgroundColor = [UIColor clearColor];
-                  _vna.view.opaque = NO;
-                  _vna.view.layer.opaque = NO;
-                  _vna.view.userInteractionEnabled = MenDeal;
-              }
               if (MenDeal == true) {
                   MenDeal = false;
-                  if (_vna && _vna.view) _vna.view.userInteractionEnabled = NO;
                   iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
               } else {
                   MenDeal = true;
-                  if (_vna && _vna.view) _vna.view.userInteractionEnabled = YES;
                   iconImageView.layer.borderColor = [UIColor colorWithRed:1.0 green:0.18 blue:0.38 alpha:1.0].CGColor;
-                  UIWindow *keyWin = GetActiveWindowSafe();
-                  UIViewController *rootVC = keyWin.rootViewController;
-                  if (rootVC && _vna.view && _vna.view.superview != rootVC.view) {
-                      _vna.view.frame = rootVC.view.bounds;
+                  UIViewController *rootVC = [UIApplication sharedApplication].keyWindow.rootViewController;
+                  if (rootVC && _vna.view.superview != rootVC.view) {
                       [rootVC.view addSubview:_vna.view];
                   }
               }
@@ -798,31 +694,27 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
+          # 6. نوێکردنەوەی metalbiew.mm بە ئۆفسێتەکانی فلاش 4.7.0 + مینۆی تەکنەلۆجی + چالاککردنی VIP Fly & Speed
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
-          if os.path.exists(mb_path):
-              with open(mb_path, "r", errors="ignore") as f:
-                  mb = f.read()
+          with open(mb_path, "r", errors="ignore") as f:
+              mb = f.read()
 
-              inject_top = '''#import "ESP/Flash47Bypass.h"
+          inject_top = '''#import "ESP/Flash47Bypass.h"
           #import "ESP/MamaHalaMenu.h"
           typedef uintptr_t kaddr;
           bool isInsideFOV(int x, int y);
           '''
-              mb = inject_top + mb
-              mb = mb.replace("bEnableFading", "bAlwaysRelevant")
-              mb = mb.replace("->HP", "->Health")
-              mb = mb.replace(
-                  "io.Fonts->GetGlyphRangesVietnamese()",
-                  "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
-              )
+          mb = inject_top + mb
 
-              mb = re.sub(
-                  r"(self\.view\.backgroundColor\s*=\s*)\[UIColor\s+blackColor\];",
-                  r"\1[UIColor clearColor]; self.view.opaque = NO;",
-                  mb
-              )
+          mb = mb.replace("bEnableFading", "bAlwaysRelevant")
+          mb = mb.replace("->HP", "->Health")
 
-              sync_block = '''
+          mb = mb.replace(
+              "io.Fonts->GetGlyphRangesVietnamese()",
+              "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
+          )
+
+          sync_block = '''
               static id<MTLTexture> s_mhLogoTex = nil;
               if (!s_mhLogoTex && self.device) {
                   s_mhLogoTex = CreateTextureFromMemory(self.device, g_FlashLogoData, g_FlashLogoSize);
@@ -849,68 +741,43 @@ jobs:
               preferences.Config.SilentAim.Prediction = g_MHConfig.vipPrediction;
               WideView = g_MHConfig.vipIpadView;
               WideValue = g_MHConfig.ipadFov;
-              if (self.view) {
-                  self.view.backgroundColor = [UIColor clearColor];
-                  self.view.opaque = NO;
-                  self.view.userInteractionEnabled = MenDeal;
-              }
               RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
           '''
 
-              old_menu_start = mb.find('if (MenDeal == true)\n{')
-              if old_menu_start == -1:
-                  old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
-              old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
-              if old_menu_start != -1 and old_menu_end != -1:
-                  mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
-              else:
-                  mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
+          old_menu_start = mb.find('if (MenDeal == true)\n{')
+          if old_menu_start == -1:
+              old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
+          old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
+          if old_menu_start != -1 and old_menu_end != -1:
+              mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
+          else:
+              mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
 
-              new_obbbbl = '''long obbbbl() {
+          new_obbbbl = '''long obbbbl() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  uintptr_t base = (uintptr_t)Get_module_base();
-                  if (!base) return 0;
-                  uintptr_t addr = base + 0x10ADAB470;
-                  return IsValidReadAddr(addr, sizeof(long)) ? (long)addr : 0;
+                  return getRealOffset(0x10ADAB470);
               }
               return 0;
           }'''
-              mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
+          mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
 
-              new_gnames = '''TNameEntryArray *GetGNames() {
+          new_gnames = '''TNameEntryArray *GetGNames() {
               NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
               if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  uintptr_t base = (uintptr_t)Get_module_base();
-                  if (!base) return nullptr;
-                  uintptr_t fnAddr = base + 0x105395D00;
-                  if (!IsValidReadAddr(fnAddr, 8)) return nullptr;
-                  return ((TNameEntryArray *(*)())fnAddr)();
+                  return ((TNameEntryArray *(*)()) ((unsigned long)Get_module_base() + 0x105395D00))();
               }
-              return nullptr;
+              return 0;
           }'''
-              mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
+          mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
 
-              safe_get_actors = '''std::vector<AActor *> getActors() {
-              std::vector<AActor *> actors;
-              uintptr_t base = (uintptr_t)Get_module_base();
-              if (!base) return actors;
-              uintptr_t gworldFn = base + 0x10223C1A4;
-              uintptr_t gworldData = base + 0x10ADA84A8;
-              UWorld *world = nullptr;
-              if (IsValidReadAddr(gworldFn, 8)) {
-                  world = ((UWorld *(*)())gworldFn)();
-              }
-              if (!IsValidReadAddr((uintptr_t)world, 16) && IsValidReadAddr(gworldData, 8)) {
-                  world = *(UWorld **)gworldData;
-              }
-              if (!IsValidReadAddr((uintptr_t)world, 16)) return actors;
-              return actors;
+          safe_get_actors = '''std::vector<AActor *> getActors() {
+              return std::vector<AActor *>();
           }'''
-              mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
+          mb = re.sub(r"std::vector<AActor \*>\s*getActors\(\)\s*\{.*?\n\}", safe_get_actors, mb, count=1, flags=re.DOTALL)
 
-              vip_powers_code = '''if (localPlayer && IsValidReadAddr((uintptr_t)localPlayer, 16)) {
-                          if (localPlayer->CharacterMovement && IsValidReadAddr((uintptr_t)localPlayer->CharacterMovement, 16)) {
+          vip_powers_code = '''if (localPlayer) {
+                          if (localPlayer->CharacterMovement) {
                               if (g_MHConfig.vipFullFly) {
                                   localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Flying;
                                   localPlayer->CharacterMovement->MaxFlySpeed = g_MHConfig.flySpeed;
@@ -932,7 +799,7 @@ jobs:
                               }
                               localPlayer->CharacterMovement->JumpZVelocity = g_MHConfig.vipHighJump ? 920.0f : 420.0f;
                           }
-                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && IsValidReadAddr((uintptr_t)localPlayer->CurrentVehicle, 16) && localPlayer->CurrentVehicle->RootComponent && IsValidReadAddr((uintptr_t)localPlayer->CurrentVehicle->RootComponent, 16)) {
+                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && localPlayer->CurrentVehicle->RootComponent) {
                               FVector fwd = localPlayer->CurrentVehicle->GetActorForwardVector();
                               FVector vel = localPlayer->CurrentVehicle->RootComponent->ComponentVelocity;
                               if (vel.X * vel.X + vel.Y * vel.Y > 10000.0f) {
@@ -940,11 +807,12 @@ jobs:
                               }
                           }
           '''
-              mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
+          mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
 
-              with open(mb_path, "w") as f:
-                  f.write(mb)
+          with open(mb_path, "w") as f:
+              f.write(mb)
 
+          # 7. گۆڕینی هەموو ناوەکان لە فایلەکانی پڕۆژەکەدا بۆ MAMAHALA
           def rebrand_line(line):
               if line.lstrip().startswith(("#import", "#include")):
                   return line
@@ -960,9 +828,6 @@ jobs:
               return re.sub(r'(@?"(?:\\.|[^"\\])*")', repl, line)
 
           for root, _, files in os.walk(engine_dir):
-              abs_root = os.path.abspath(root)
-              if abs_root.startswith(os.path.abspath(imgui_dir)) or abs_root.startswith(os.path.abspath(sdk_dir)):
-                  continue
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       continue
@@ -976,26 +841,22 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(new_txt)
 
-          sdk_cpps = [
-              os.path.relpath(p, engine_dir).replace("\\", "/")
-              for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)
-          ]
-          sdk_files_str = " ".join(f'"{s}"' if " " in s else s for s in sdk_cpps)
+          # 8. نوێکردنەوەی Makefile بە دیاریکردنی هەموو فایلەکانی ناو SDK
+          sdk_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)]
+          sdk_files_str = " ".join(sdk_cpps)
 
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
           DEBUG = 0
           FINALPACKAGE = 1
           FOR_RELEASE = 1
-          CODESIGN_IPA = 0
-          THEOS_CODESIGN_IDENTITY = -
           include $(THEOS)/makefiles/common.mk
 
           TWEAK_NAME = MAMAHALA
 
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
-          MAMAHALA_CCFLAGS = -w -std=c++17 -I. -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
-          MAMAHALA_CFLAGS = -w -fobjc-arc -I. -ISDK -Wno-everything
+          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
+          MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
@@ -1017,33 +878,11 @@ jobs:
 
       - name: Compile MAMAHALA.dylib
         run: |
-          set -e
           export THEOS=$HOME/theos
-          export PATH="$THEOS/bin:$PATH"
           cd work_dir/ENGINE
           make -j4
-
-      - name: Optimize, Fix rpath & Sign MAMAHALA.dylib
-        run: |
-          set -e
-          mkdir -p output
-          DYLIB_SRC=$(find work_dir/ENGINE/.theos -name "MAMAHALA.dylib" | head -n 1)
-          test -n "$DYLIB_SRC"
-          cp -f "$DYLIB_SRC" output/MAMAHALA.dylib
-
-          strip -x output/MAMAHALA.dylib || true
-          install_name_tool -id "@rpath/MAMAHALA.dylib" output/MAMAHALA.dylib || true
-
-          if command -v codesign >/dev/null 2>&1; then
-            codesign --remove-signature output/MAMAHALA.dylib || true
-            codesign -fs - output/MAMAHALA.dylib || true
-          fi
-          if command -v ldid >/dev/null 2>&1; then
-            ldid -S output/MAMAHALA.dylib || true
-          fi
-
-          ls -lh output/MAMAHALA.dylib
-          otool -l output/MAMAHALA.dylib | grep -E "cmd LC_|name @|path @" | head -n 30 || true
+          mkdir -p ../../output
+          find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
 
       - name: Upload MAMAHALA.dylib Artifact
         uses: actions/upload-artifact@v4
