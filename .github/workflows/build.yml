@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure MAMAHALA Flash 4.7 (com.tencent.igfit), UWorld Fix & Offset Table
+      - name: Patch PROJECT-NOCRASH for com.tencent.igfit (Fix Black Screen & Offsets)
         run: |
           cat << 'EOF' > configure_flash.py
           import os, re, glob
@@ -40,8 +40,10 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 0. چاککردنی ڕێچکەی SDK.hpp و Reachability لە هەموو فایلەکانی پڕۆژەکەدا
+          # 0. گونجاندنی تەواوی PROJECT-NOCRASH.zip بۆ com.tencent.igfit و چاککردنی ڕێچکەکان
           for root, _, files in os.walk(engine_dir):
+              if "SDK" in root:
+                  continue
               for fname in files:
                   if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       fpath = os.path.join(root, fname)
@@ -49,9 +51,27 @@ jobs:
                           txt = f.read()
                       new_txt = txt.replace('"../SDK.hpp"', '"../SDK/SDK.hpp"')
                       new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
+                      # گۆڕینی هەموو Bundle ID کۆنەکانی ناو پڕۆژەکە بۆ com.tencent.igfit
+                      for old_bid in ("com.tencent.ig", "com.vng.pubgmobile", "com.pubg.krmobile", "com.rekoo.pubgm"):
+                          new_txt = new_txt.replace(f'"{old_bid}"', '"com.tencent.igfit"')
+                      # لابردنی exit(0) یان abort() کە دەبێتە هۆی داخستن یان وەستانی یاری
+                      new_txt = re.sub(r'\bexit\s*\(\s*0\s*\)\s*;', '// exit bypassed;', new_txt)
                       if new_txt != txt:
                           with open(fpath, "w") as f:
                               f.write(new_txt)
+
+          # ناچالاککردنی قفڵی authcheatbot بۆ ئەوەی شاشەی یارییەکە ڕەش نەکات
+          auth_dir = os.path.join(engine_dir, "authcheatbot")
+          if os.path.exists(auth_dir):
+              for fname in os.listdir(auth_dir):
+                  if fname.endswith(".m") or fname.endswith(".mm"):
+                      fpath = os.path.join(auth_dir, fname)
+                      with open(fpath, "r", errors="ignore") as f:
+                          atxt = f.read()
+                      atxt = atxt.replace("+ (void)load", "+ (void)disabled_load")
+                      atxt = atxt.replace("+(void)load", "+(void)disabled_load")
+                      with open(fpath, "w") as f:
+                          f.write(atxt)
 
           # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای ناو مێمۆری (FlashLogo.h)
           logo_path = "IMG_5339.JPG"
@@ -424,11 +444,6 @@ jobs:
 
           static inline int InitFlash47Bypass() {
               GetGameBaseAddress();
-              NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier];
-              if (![bundleID isEqualToString:@"com.tencent.igfit"]) {
-                  return 0;
-              }
-
               static dispatch_once_t onceToken;
               dispatch_once(&onceToken, ^{
                   _dyld_register_func_for_add_image(OnImageAddedCallback);
@@ -735,7 +750,7 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 5. نوێکردنەوەی PubgLoad.mm بەبێ شاشەڕەش
+          # 5. نوێکردنەوەی PubgLoad.mm بە شێوەیەک شاشەی یارییەکە بە هیچ جۆرێک ڕەش نەکات
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = '''#import "PubgLoad.h"
@@ -752,10 +767,15 @@ jobs:
           static UIImageView *iconImageView;
 
           + (void)load {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  InitFlash47Bypass();
-                  [[self share] initTapGes];
-              });
+              [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+                  static dispatch_once_t onceToken;
+                  dispatch_once(&onceToken, ^{
+                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                          InitFlash47Bypass();
+                          [[self share] initTapGes];
+                      });
+                  });
+              }];
           }
 
           + (instancetype)share {
@@ -802,6 +822,8 @@ jobs:
           - (void)show {
               if (!_vna) {
                   _vna = [[metalbiew alloc] init];
+                  _vna.view.backgroundColor = [UIColor clearColor];
+                  _vna.view.opaque = NO;
               }
               if (MenDeal == true) {
                   MenDeal = false;
@@ -812,6 +834,7 @@ jobs:
                   UIWindow *keyWin = iconImageView.window;
                   UIViewController *rootVC = keyWin.rootViewController;
                   if (rootVC && _vna.view.superview != rootVC.view) {
+                      _vna.view.frame = rootVC.view.bounds;
                       [rootVC.view addSubview:_vna.view];
                   }
               }
@@ -833,7 +856,7 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
-          # 6. چارەسەرکردنی UWorld و ئۆفسێتەکانی فلاش 4.7 لە metalbiew.mm + لابردنی sleep(1)
+          # 6. چارەسەرکردنی Get_module_base() و UWorld و شەفافکردنی MTKView لە metalbiew.mm
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
@@ -848,6 +871,17 @@ jobs:
           mb = mb.replace("sleep(1);", "// sleep removed to prevent black screen")
           mb = mb.replace("bEnableFading", "bAlwaysRelevant")
           mb = mb.replace("->HP", "->Health")
+          mb = mb.replace("self.mtkView.opaque = YES;", "self.mtkView.opaque = NO;")
+          mb = mb.replace("MTLClearColorMake(0, 0, 0, 1)", "MTLClearColorMake(0, 0, 0, 0)")
+
+          # گونجاندنی Get_module_base() بۆ ئەوەی هەمیشە ناونیشانی سەرەکی یارییەکە بهێنێتەوە بۆ com.tencent.igfit
+          mb = re.sub(
+              r"unsigned\s+long\s+Get_module_base\s*\(\s*\)\s*\{.*?\n\}",
+              "unsigned long Get_module_base() { return (unsigned long)GetGameBaseAddress(); }",
+              mb,
+              count=1,
+              flags=re.DOTALL
+          )
 
           mb = mb.replace(
               "io.Fonts->GetGlyphRangesVietnamese()",
@@ -912,25 +946,18 @@ jobs:
               mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
 
           new_obbbbl = '''long obbbbl() {
-              NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
-              if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  long addr = getRealOffset(0x10ADAB470);
-                  g_Diag.guobjectAddr = (uintptr_t)addr;
-                  return addr;
-              }
-              return 0;
+              long addr = getRealOffset(0x10ADAB470);
+              g_Diag.guobjectAddr = (uintptr_t)addr;
+              return addr;
           }'''
           mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
 
           new_gnames = '''TNameEntryArray *GetGNames() {
-              NSString *BundID = [[NSBundle mainBundle] bundleIdentifier];
-              if ([BundID isEqualToString:@"com.tencent.igfit"]) {
-                  uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x105395D00 - 0x100000000ULL);
-                  if (IsAddressReadable(fnAddr)) {
-                      TNameEntryArray *res = ((TNameEntryArray *(*)())fnAddr)();
-                      g_Diag.gnamesAddr = (uintptr_t)res;
-                      return res;
-                  }
+              uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x105395D00 - 0x100000000ULL);
+              if (IsAddressReadable(fnAddr)) {
+                  TNameEntryArray *res = ((TNameEntryArray *(*)())fnAddr)();
+                  g_Diag.gnamesAddr = (uintptr_t)res;
+                  return res;
               }
               return 0;
           }'''
@@ -1009,7 +1036,7 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(new_txt)
 
-          # 8. نوێکردنەوەی Makefile
+          # 8. نوێکردنەوەی Makefile (بەبێ بەستنەوەی کۆدە قفڵکراوەکانی authcheatbot)
           sdk_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)]
           sdk_files_str = " ".join(sdk_cpps)
 
@@ -1025,7 +1052,7 @@ jobs:
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
           MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
-          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) $(wildcard authcheatbot/*.m) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
+          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
           '''
@@ -1040,7 +1067,7 @@ jobs:
           with open(os.path.join(engine_dir, "MAMAHALA.plist"), "w") as f:
               f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
 
-          print("MAMAHALA Flash 4.7 configured cleanly.")
+          print("MAMAHALA Flash 4.7 configured cleanly for com.tencent.igfit.")
           EOF
           python3 configure_flash.py
 
