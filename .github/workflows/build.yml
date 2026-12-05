@@ -863,16 +863,19 @@ jobs:
               "if (g_MHConfig.espEnable && GWorld && IsAddressReadable((uintptr_t)GWorld) && IsAddressReadable((uintptr_t)GWorld + 0x30)) {"
           )
 
-          def safe_stub_func(code_str, func_name):
-              pattern = r"(void\s+" + func_name + r"\s*\([^)]*\))\s*\{.*?\n\}"
+          def safe_stub_func(code_str, func_name, ret_val=""):
+              pattern = r"([A-Za-z0-9_:*&<> ]+\b" + func_name + r"\s*\([^)]*\))\s*\{.*?\n\}"
               m = re.search(pattern, code_str, flags=re.DOTALL)
               if not m:
                   return code_str
               sig = m.group(1)
-              return code_str[:m.start()] + sig + " { }" + code_str[m.end():]
+              body = f" {{ return {ret_val}; }}" if ret_val else " { }"
+              return code_str[:m.start()] + sig + body + code_str[m.end():]
 
           for legacy_hud_fn in ("DrawOutlinedText", "DrawTextcan", "DrawCircle", "RenderESP", "Box4Line", "DrawLine", "DrawRect", "DrawBox"):
               mb = safe_stub_func(mb, legacy_hud_fn)
+
+          mb = safe_stub_func(mb, "GetTargetForAimBotByFOV", "nullptr")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -1004,6 +1007,9 @@ jobs:
               }
               FVector ASTExtraPlayerCharacter::GetBonePos(const FName& BoneName, const FVector& Offset) {
                   return this->K2_GetActorLocation();
+              }
+              bool AController::LineOfSightTo(AActor* Other, const FVector& ViewPoint, bool bAlternateChecks) {
+                  return true;
               }
           }
           '''
