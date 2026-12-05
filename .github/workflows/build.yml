@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Lite Size for MeemoApp)
+name: Build MAMAHALA Flash 4.7 (Auto-Extracted Lite SDK for MeemoApp)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Lite-Size Full ESP, Aimbot & SDK 4.7 for MeemoApp
+      - name: Configure Lite-Size Full ESP, Aimbot & Auto-Extract Used SDK Functions
         run: |
           cat << 'EOF' > configure_lite_project.py
           import os, re, glob
@@ -973,12 +973,32 @@ jobs:
           with open(mb_path, "w") as f:
               f.write(mb)
 
-          essential_sdk = []
-          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
-              bn = os.path.basename(p).lower()
-              if "basic.cpp" in bn or "coreuobject_functions.cpp" in bn:
-                  essential_sdk.append(os.path.relpath(p, engine_dir))
-          sdk_files_str = " ".join(essential_sdk)
+          # دەرهێنانی ئۆتۆماتیکی تەنها ئەو فەنکشنانەی SDK کە لە کۆدەکاندا بەکارهاتوون (بۆ پاراستنی قەبارەی سووک)
+          all_code = ""
+          for p in glob.glob(os.path.join(engine_dir, "**", "*.*"), recursive=True):
+              if "SDK" not in p and p.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
+                  with open(p, "r", errors="ignore") as f:
+                      all_code += f.read() + "\n"
+
+          used_methods = set(re.findall(r'(?:->|\.|::)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(', all_code))
+          used_methods.update(["DrawText", "K2_DrawText", "GetObjectName", "FindObject", "ProcessEvent", "GetFullName"])
+
+          extracted_blocks = ['#include "SDK/SDK.hpp"\nnamespace SDK {\n']
+          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*_functions.cpp"), recursive=True):
+              with open(p, "r", errors="ignore") as f:
+                  content = f.read()
+              blocks = re.split(r'\n(?=[A-Za-z0-9_:<>\*\s&]+\s+[A-Za-z0-9_]+::[A-Za-z0-9_]+\s*\()', content)
+              for blk in blocks:
+                  m = re.match(r'[A-Za-z0-9_:<>\*\s&]+\s+([A-Za-z0-9_]+)::([A-Za-z0-9_]+)\s*\(', blk)
+                  if m and m.group(2) in used_methods:
+                      extracted_blocks.append(blk + "\n")
+          extracted_blocks.append("}\n")
+
+          with open(os.path.join(engine_dir, "SDK_UsedOnly.cpp"), "w") as out:
+              out.writelines(extracted_blocks)
+
+          basic_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*Basic.cpp"), recursive=True)]
+          sdk_files_str = " ".join(basic_cpps) + " SDK_UsedOnly.cpp"
 
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
@@ -991,8 +1011,9 @@ jobs:
 
           MAMAHALA_INSTALL_PATH = @rpath
           MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
-          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
+          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
+          MAMAHALA_LDFLAGS = -Wl,-dead_strip
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
