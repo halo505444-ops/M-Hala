@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 FULL SDK + ESP + AIMBOT
+name: Build MAMAHALA Flash 4.7 (Lite Size for MeemoApp)
 
 on:
   push:
@@ -32,15 +32,14 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Full ESP, Aimbot, SDK 4.7 & Fix Black Screen for com.tencent.igfit
+      - name: Configure Lite-Size Full ESP, Aimbot & SDK 4.7 for MeemoApp
         run: |
-          cat << 'EOF' > configure_full_project.py
+          cat << 'EOF' > configure_lite_project.py
           import os, re, glob
 
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 0. چاککردنی ڕێچکەی SDK و گۆڕینی هەموو Bundle IDـەکان بۆ com.tencent.igfit
           for root, _, files in os.walk(engine_dir):
               if "SDK" in root:
                   continue
@@ -58,7 +57,6 @@ jobs:
                           with open(fpath, "w") as f:
                               f.write(new_txt)
 
-          # ناچالاککردنی قفڵی سێرڤەری کۆنی authcheatbot
           auth_dir = os.path.join(engine_dir, "authcheatbot")
           if os.path.exists(auth_dir):
               for fname in os.listdir(auth_dir):
@@ -71,7 +69,6 @@ jobs:
                       with open(fpath, "w") as f:
                           f.write(atxt)
 
-          # 1. گۆڕینی لۆگۆی IMG_5339.JPG بۆ داتای مێمۆری
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -88,7 +85,6 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
-          # 2. چارەسەرکەری پیتە لکاوەکانی کوردی سۆرانی بۆ ImGui
           kurdish_shaper = r'''#pragma once
           #include <string>
           #include <vector>
@@ -103,43 +99,43 @@ jobs:
 
           static const std::unordered_map<uint32_t, GlyphForms>& GetKurdishGlyphMap() {
               static const std::unordered_map<uint32_t, GlyphForms> m = {
-                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},  // ئ
-                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}}, // ا
-                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}}, // آ
-                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},  // ب
-                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},  // پ
-                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},  // ت
-                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},  // ج
-                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},  // چ
-                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},  // ح
-                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},  // خ
-                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}}, // د
-                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}}, // ر
-                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}}, // ڕ
-                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}}, // ز
-                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}}, // ژ
-                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},  // س
-                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},  // ش
-                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},  // ع
-                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},  // غ
-                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},  // ف
-                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},  // ڤ
-                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},  // ق
-                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},  // ک
-                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},  // ك
-                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},  // گ
-                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ل
-                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},  // ڵ
-                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},  // م
-                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},  // ن
-                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},  // ه
-                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},  // ھ
-                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}}, // ە
-                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}}, // و
-                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}}, // ۆ
-                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},  // ی
-                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},  // ي
-                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}   // ێ
+                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},
+                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}},
+                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}},
+                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},
+                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},
+                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},
+                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},
+                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},
+                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},
+                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},
+                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}},
+                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}},
+                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}},
+                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}},
+                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}},
+                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},
+                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},
+                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},
+                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},
+                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},
+                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},
+                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},
+                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},
+                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},
+                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},
+                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
+                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
+                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},
+                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},
+                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},
+                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},
+                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}},
+                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}},
+                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}},
+                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},
+                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},
+                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}
               };
               return m;
           }
@@ -244,7 +240,6 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
-          # 3. ئۆفسێتەکانی فلاش 4.7 + ئەنتی-بان + خوێندنەوەی UWorld
           bypass_code = r'''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -362,8 +357,8 @@ jobs:
               if (kr != KERN_SUCCESS) return false;
 
               uint32_t insns[2] = {
-                  0xD2800000, // MOV X0, #0
-                  0xD65F03C0  // RET
+                  0xD2800000,
+                  0xD65F03C0
               };
               memcpy((void *)target, insns, sizeof(insns));
 
@@ -377,14 +372,8 @@ jobs:
               g_Diag.anogsBase = anogsBase;
 
               const uintptr_t anogsChecks[8] = {
-                  0x3d9b8,  // tdm_report
-                  0x489f4,  // cheat_open_id
-                  0x6d2e4,  // crack_scaner_objvm
-                  0x941b8,  // scan_engine_objvm
-                  0xf6f78,  // wild scan
-                  0x105c1c, // shell_report
-                  0x113288, // ms_data_crc & inline_hook
-                  0x113a48  // ms_scan_start
+                  0x3d9b8, 0x489f4, 0x6d2e4, 0x941b8,
+                  0xf6f78, 0x105c1c, 0x113288, 0x113a48
               };
 
               int patchedCount = 0;
@@ -422,7 +411,6 @@ jobs:
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
-          # 4. مینۆی دوو زمانەی ImGui + خشتەی زیندووی پشکنینی ئۆفسێتەکان
           menu_code = r'''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -712,7 +700,6 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
-          # 5. نوێکردنەوەی PubgLoad.mm بە پشکنینی بەردەوام تا لۆگۆ و شاشەی شەفافی ESP دەردەکەون
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = r'''#import "PubgLoad.h"
@@ -839,7 +826,6 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
-          # 6. چارەسەرکردنی metalbiew.mm (شەفافکردنی MTKView + UWorld + ESP + Aimbot + iPad View)
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
@@ -987,9 +973,12 @@ jobs:
           with open(mb_path, "w") as f:
               f.write(mb)
 
-          # 7. Makefile بە @rpath و بەبێ کۆدە کۆنەکانی authcheatbot
-          sdk_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)]
-          sdk_files_str = " ".join(sdk_cpps)
+          essential_sdk = []
+          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
+              bn = os.path.basename(p).lower()
+              if "basic.cpp" in bn or "coreuobject_functions.cpp" in bn:
+                  essential_sdk.append(os.path.relpath(p, engine_dir))
+          sdk_files_str = " ".join(essential_sdk)
 
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
@@ -1001,7 +990,7 @@ jobs:
           TWEAK_NAME = MAMAHALA
 
           MAMAHALA_INSTALL_PATH = @rpath
-          MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
+          MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
           MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
@@ -1019,9 +1008,9 @@ jobs:
           with open(os.path.join(engine_dir, "MAMAHALA.plist"), "w") as f:
               f.write('{ Filter = { Bundles = ( "com.tencent.igfit" ); }; }')
           EOF
-          python3 configure_full_project.py
+          python3 configure_lite_project.py
 
-      - name: Compile Full MAMAHALA.dylib (SDK + ESP + Aimbot)
+      - name: Compile Lite-Size MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -1029,10 +1018,11 @@ jobs:
           make -j4
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
+          ls -lh ../../output/MAMAHALA.dylib
 
-      - name: Upload Full MAMAHALA.dylib
+      - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FLASH-4.7-FULL-DYLIB
+          name: MAMAHALA-FLASH-4.7-MEEMOAPP-LITE
           path: output/MAMAHALA.dylib
           if-no-files-found: error
