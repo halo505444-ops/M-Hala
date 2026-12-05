@@ -871,10 +871,8 @@ jobs:
               sig = m.group(1)
               return code_str[:m.start()] + sig + " { }" + code_str[m.end():]
 
-          mb = safe_stub_func(mb, "DrawOutlinedText")
-          mb = safe_stub_func(mb, "DrawTextcan")
-          mb = safe_stub_func(mb, "DrawCircle")
-          mb = safe_stub_func(mb, "RenderESP")
+          for legacy_hud_fn in ("DrawOutlinedText", "DrawTextcan", "DrawCircle", "RenderESP", "Box4Line", "DrawLine", "DrawRect", "DrawBox"):
+              mb = safe_stub_func(mb, legacy_hud_fn)
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -986,6 +984,15 @@ jobs:
                   float yaw   = this->RootComponent->RelativeRotation.Yaw   * (3.14159265f / 180.0f);
                   float cp = std::cos(pitch);
                   return FVector(cp * std::cos(yaw), cp * std::sin(yaw), std::sin(pitch));
+              }
+              float AActor::GetDistanceTo(AActor* OtherActor) {
+                  if (!OtherActor) return 0.0f;
+                  FVector a = this->K2_GetActorLocation();
+                  FVector b = OtherActor->K2_GetActorLocation();
+                  float dx = a.X - b.X;
+                  float dy = a.Y - b.Y;
+                  float dz = a.Z - b.Z;
+                  return std::sqrt(dx * dx + dy * dy + dz * dz);
               }
               void UGameplayStatics::GetAllActorsOfClass(UObject* WorldContextObject, UClass* ActorClass, TArray<AActor*>* OutActors) {
               }
