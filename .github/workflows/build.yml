@@ -873,42 +873,32 @@ jobs:
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
           )
 
-          # فەنکشنەکانی DrawText لەناو metalbiew.mm بە پارامیتەری ئیختیاری بۆ ئەوەی 5 یان 6 پارامیتەر هەردووکیان کار بکەن
-          imgui_text_helpers = r'''
-          static inline void ImGuiDrawHudText(SDK::FString text, SDK::FVector2D pos, SDK::FLinearColor col, SDK::FLinearColor outlineCol, bool outlined) {
-              if (!text.IsValid()) return;
-              std::string s = text.ToString();
-              if (s.empty()) return;
-              ImDrawList *dl = ImGui::GetBackgroundDrawList();
-              if (!dl) return;
-              ImVec2 p(pos.X, pos.Y);
-              ImU32 c = IM_COL32((int)(col.R * 255), (int)(col.G * 255), (int)(col.B * 255), (int)(col.A * 255));
-              if (outlined) {
-                  ImU32 oc = IM_COL32((int)(outlineCol.R * 255), (int)(outlineCol.G * 255), (int)(outlineCol.B * 255), (int)(outlineCol.A * 255));
+          # گۆڕینی ناوەڕۆکی فەنکشنەکانی DrawOutlinedText و DrawTextcan بە پاراستنی پارامیتەرە ئەسڵییەکانی خۆیان
+          def replace_func_body_only(code_str, func_name):
+              pattern = r"(void\s+" + func_name + r"\s*\([^)]*\))\s*\{.*?\n\}"
+              m = re.search(pattern, code_str, flags=re.DOTALL)
+              if not m:
+                  return code_str
+              sig = m.group(1)
+              new_body = sig + r""" {
+                  if (!Text.IsValid()) return;
+                  std::string s = Text.ToString();
+                  if (s.empty()) return;
+                  ImDrawList *dl = ImGui::GetBackgroundDrawList();
+                  if (!dl) return;
+                  ImVec2 p(Pos.X, Pos.Y);
+                  ImU32 c = IM_COL32((int)(TextColor.R * 255), (int)(TextColor.G * 255), (int)(TextColor.B * 255), (int)(TextColor.A * 255));
+                  ImU32 oc = IM_COL32(0, 0, 0, 220);
                   dl->AddText(ImVec2(p.x - 1, p.y), oc, s.c_str());
                   dl->AddText(ImVec2(p.x + 1, p.y), oc, s.c_str());
                   dl->AddText(ImVec2(p.x, p.y - 1), oc, s.c_str());
                   dl->AddText(ImVec2(p.x, p.y + 1), oc, s.c_str());
-              }
-              dl->AddText(p, c, s.c_str());
-          }
-          '''
-          mb = mb.replace("bool isInsideFOV(int x, int y);", "bool isInsideFOV(int x, int y);\n" + imgui_text_helpers)
+                  dl->AddText(p, c, s.c_str());
+              }"""
+              return code_str[:m.start()] + new_body + code_str[m.end():]
 
-          mb = re.sub(
-              r"void\s+DrawOutlinedText\s*\([^)]*\)\s*\{.*?\n\}",
-              "void DrawOutlinedText(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor = SDK::FLinearColor(0,0,0,1), bool bOutline = true) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
-              mb,
-              count=1,
-              flags=re.DOTALL
-          )
-          mb = re.sub(
-              r"void\s+DrawTextcan\s*\([^)]*\)\s*\{.*?\n\}",
-              "void DrawTextcan(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor = SDK::FLinearColor(0,0,0,1), bool bOutline = true) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
-              mb,
-              count=1,
-              flags=re.DOTALL
-          )
+          mb = replace_func_body_only(mb, "DrawOutlinedText")
+          mb = replace_func_body_only(mb, "DrawTextcan")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -1053,7 +1043,7 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd work_dir/ENGINE
-          make -j4
+          make -j1 || (echo "=== ERROR DETAILS ===" && make -j1 2>&1 | grep -A 5 "error:" | head -n 45 && exit 1)
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
           ls -lh ../../output/MAMAHALA.dylib
