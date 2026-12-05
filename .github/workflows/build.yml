@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Clean Active-Lifecycle Boot)
+name: Build MAMAHALA TW 4.7 (Zero-Crash Cyber HUD)
 
 on:
   push:
@@ -32,9 +32,9 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Lifecycle-Safe Project & SDK 4.7
+      - name: Configure TW 4.7 Project & Cyber HUD
         run: |
-          cat << 'EOF' > configure_lite_project.py
+          cat << 'EOF' > configure_tw_project.py
           import os, re, glob
 
           engine_dir = "work_dir/ENGINE"
@@ -50,8 +50,8 @@ jobs:
                           txt = f.read()
                       new_txt = txt.replace('"../SDK.hpp"', '"../SDK/SDK.hpp"')
                       new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
-                      for old_bid in ("com.tencent.ig", "com.vng.pubgmobile", "com.pubg.krmobile", "com.rekoo.pubgm"):
-                          new_txt = new_txt.replace(f'"{old_bid}"', '"com.tencent.igfit"')
+                      for old_bid in ("com.tencent.ig", "com.tencent.igfit", "com.vng.pubgmobile", "com.pubg.krmobile"):
+                          new_txt = new_txt.replace(f'"{old_bid}"', '"com.rekoo.pubgm"')
                       new_txt = re.sub(r'\bexit\s*\(\s*0\s*\)\s*;', '// exit bypassed;', new_txt)
                       new_txt = re.sub(r'\babort\s*\(\s*\)\s*;', '// abort bypassed;', new_txt)
                       new_txt = re.sub(r'\+\s*\(\s*void\s*\)\s*load\b', '+ (void)disabled_legacy_load', new_txt)
@@ -71,10 +71,10 @@ jobs:
               logo_bytes = f.read()
 
           hex_array = ", ".join(f"0x{b:02X}" for b in logo_bytes)
-          with open(os.path.join(esp_dir, "FlashLogo.h"), "w") as out:
+          with open(os.path.join(esp_dir, "MamaHalaLogo.h"), "w") as out:
               out.write("#pragma once\n")
-              out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
-              out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
+              out.write(f"static const unsigned int g_MHLogoSize = {len(logo_bytes)};\n")
+              out.write(f"static const unsigned char g_MHLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
           kurdish_shaper = r'''#pragma once
           #include <string>
@@ -234,31 +234,33 @@ jobs:
           bypass_code = r'''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
+          #import <Metal/Metal.h>
           #import <mach/mach.h>
           #import <mach-o/dyld.h>
           #import <libkern/OSCacheControl.h>
           #import <dlfcn.h>
-          #import "FlashLogo.h"
+          #import "MamaHalaLogo.h"
 
-          namespace Flash47Offsets {
-              static constexpr uintptr_t GUObjectArray      = 0x10ADAB470;
-              static constexpr uintptr_t GName_Function     = 0x105395D00;
-              static constexpr uintptr_t GName_Data         = 0x10ADAA458;
-              static constexpr uintptr_t GWorld_Function    = 0x10223C1A4;
-              static constexpr uintptr_t GWorld_Data        = 0x10ADA84A8;
-              static constexpr uintptr_t ActorArray_Decry   = 0x10652B208;
+          // Taiwan (TW 4.7.0 - com.rekoo.pubgm) Official Offsets
+          namespace TW47Offsets {
+              static constexpr uintptr_t GUObjectArray      = 0x10AF7CE68;
+              static constexpr uintptr_t GName_Function     = 0x10553879C;
+              static constexpr uintptr_t GName_Data         = 0x10AD408F0;
+              static constexpr uintptr_t GWorld_Function    = 0x1022EF72C;
+              static constexpr uintptr_t GWorld_Data        = 0x10B196400;
+              static constexpr uintptr_t ActorArray_Decry   = 0x1068B0B30;
           }
 
           struct OffsetLiveDiagnostics {
-              uintptr_t gameBase       = 0;
-              uintptr_t anogsBase      = 0;
-              int patchedAnogsCount    = 0;
-              bool anogsDetails[8]     = {false};
-              uintptr_t uworldAddr     = 0;
-              uintptr_t gnamesAddr     = 0;
-              uintptr_t guobjectAddr   = 0;
-              uintptr_t localPlayerAddr= 0;
-              int visibleActorsCount   = 0;
+              uintptr_t gameBase        = 0;
+              uintptr_t anogsBase       = 0;
+              int patchedAnogsCount     = 0;
+              bool anogsDetails[8]      = {false};
+              uintptr_t uworldAddr      = 0;
+              uintptr_t gnamesAddr      = 0;
+              uintptr_t guobjectAddr    = 0;
+              uintptr_t actorDecryAddr  = 0;
+              uintptr_t localPlayerAddr = 0;
           };
 
           static OffsetLiveDiagnostics g_Diag;
@@ -295,16 +297,28 @@ jobs:
               return g_Diag.gameBase;
           }
 
-          static inline uintptr_t GetFlash47UWorld() {
+          static inline uintptr_t GetTW47UWorld() {
               uintptr_t base = GetGameBaseAddress();
               if (!base) return 0;
 
+              g_Diag.guobjectAddr   = base + (TW47Offsets::GUObjectArray - 0x100000000ULL);
+              g_Diag.actorDecryAddr = base + (TW47Offsets::ActorArray_Decry - 0x100000000ULL);
+
               uintptr_t uworld = 0;
-              uintptr_t dataAddr = base + (Flash47Offsets::GWorld_Data - 0x100000000ULL);
+              uintptr_t dataAddr = base + (TW47Offsets::GWorld_Data - 0x100000000ULL);
               if (IsAddressReadable(dataAddr)) {
                   uintptr_t ptr1 = SafeRead<uintptr_t>(dataAddr);
                   if (IsAddressReadable(ptr1)) {
                       uworld = ptr1;
+                  }
+              }
+              if (!uworld) {
+                  uintptr_t fnAddr = base + (TW47Offsets::GWorld_Function - 0x100000000ULL);
+                  if (IsAddressReadable(fnAddr)) {
+                      uintptr_t res = ((uintptr_t (*)())fnAddr)();
+                      if (IsAddressReadable(res)) {
+                          uworld = res;
+                      }
                   }
               }
 
@@ -324,10 +338,19 @@ jobs:
               return 0;
           }
 
+          static inline bool IsArm64FunctionPrologue(uintptr_t target) {
+              if (!IsAddressReadable(target)) return false;
+              uint32_t firstInsn = SafeRead<uint32_t>(target);
+              // Verify instruction is STP or SUB SP (valid ARM64 function start) before patching
+              bool isSubSp = ((firstInsn & 0xFF0003FF) == 0xD10003FF);
+              bool isStp   = ((firstInsn & 0xFFC00000) == 0xA9800000) || ((firstInsn & 0xFFC00000) == 0x6D800000) || ((firstInsn & 0xFFC003E0) == 0xA90003E0);
+              return (isSubSp || isStp);
+          }
+
           static inline bool PatchAnogsReturnZero(uintptr_t base, uintptr_t offset) {
               if (!base) return false;
               uintptr_t target = base + offset;
-              if (!IsAddressReadable(target)) return false;
+              if (!IsArm64FunctionPrologue(target)) return false;
 
               vm_size_t pageSize = vm_page_size;
               uintptr_t pageStart = target & ~(pageSize - 1);
@@ -336,8 +359,8 @@ jobs:
               if (kr != KERN_SUCCESS) return false;
 
               uint32_t insns[2] = {
-                  0xD2800000,
-                  0xD65F03C0
+                  0xD2800000, // mov x0, #0
+                  0xD65F03C0  // ret
               };
               memcpy((void *)target, insns, sizeof(insns));
 
@@ -346,9 +369,10 @@ jobs:
               return true;
           }
 
-          static inline int ApplyPatchesAtBase(uintptr_t anogsBase) {
+          static inline int InitTW47Bypass() {
+              GetGameBaseAddress();
+              uintptr_t anogsBase = GetAnogsBaseAddress();
               if (!anogsBase) return 0;
-              g_Diag.anogsBase = anogsBase;
 
               const uintptr_t anogsChecks[8] = {
                   0x3d9b8, 0x489f4, 0x6d2e4, 0x941b8,
@@ -366,24 +390,47 @@ jobs:
               return patchedCount;
           }
 
-          static inline int InitFlash47Bypass() {
-              GetGameBaseAddress();
-              uintptr_t anogsBase = GetAnogsBaseAddress();
-              if (anogsBase) {
-                  return ApplyPatchesAtBase(anogsBase);
+          static inline id<MTLTexture> CreateSafeLogoTexture(id<MTLDevice> device) {
+              if (!device) return nil;
+              NSData *data = [NSData dataWithBytesNoCopy:(void *)g_MHLogoData length:g_MHLogoSize freeWhenDone:NO];
+              UIImage *img = [UIImage imageWithData:data];
+              if (!img || !img.CGImage) return nil;
+
+              size_t w = 64, h = 64;
+              CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+              uint8_t *raw = (uint8_t *)calloc(w * h * 4, 1);
+              if (!raw) { CGColorSpaceRelease(cs); return nil; }
+
+              CGContextRef ctx = CGBitmapContextCreate(raw, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+              CGColorSpaceRelease(cs);
+              if (!ctx) { free(raw); return nil; }
+
+              CGContextBeginPath(ctx);
+              CGContextAddEllipseInRect(ctx, CGRectMake(0, 0, w, h));
+              CGContextClosePath(ctx);
+              CGContextClip(ctx);
+              CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img.CGImage);
+              CGContextRelease(ctx);
+
+              MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
+              desc.usage = MTLTextureUsageShaderRead;
+              id<MTLTexture> tex = [device newTextureWithDescriptor:desc];
+              if (tex) {
+                  [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:raw bytesPerRow:w * 4];
               }
-              return g_PatchedAnogsCount;
+              free(raw);
+              return tex;
           }
           '''
-          with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
+          with open(os.path.join(esp_dir, "TW47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
           menu_code = r'''#pragma once
           #import "imgui/imgui.h"
-          #import "Flash47Bypass.h"
+          #import "TW47Bypass.h"
           #import "KurdishShaper.h"
 
-          struct MamaHalaFlashConfig {
+          struct MamaHalaTWConfig {
               bool isKurdish      = true;
               int activeTab       = 0;
 
@@ -407,7 +454,7 @@ jobs:
               float aimSmooth     = 7.0f;
 
               bool vipFullFly     = false;
-              float flySpeed      = 600.0f;
+              float flySpeed      = 650.0f;
               bool vipSuperSpeed  = false;
               float speedMult     = 2.2f;
               bool vipHighJump    = false;
@@ -418,41 +465,41 @@ jobs:
               int ipadFov         = 105;
           };
 
-          static MamaHalaFlashConfig g_MHConfig;
+          static MamaHalaTWConfig g_MHConfig;
 
           static inline const char* Tr(const char *kuText, const char *enText) {
               return g_MHConfig.isKurdish ? KU(kuText) : enText;
           }
 
-          static inline bool CyberToggle(const char *id, const char *label, bool *v, ImVec4 accentCol) {
+          static inline bool CyberSwitch(const char *id, const char *label, bool *v, ImVec4 accentCol) {
               ImGui::PushID(id);
               ImDrawList *dl = ImGui::GetWindowDrawList();
               ImVec2 p = ImGui::GetCursorScreenPos();
               float h = 21.0f;
-              float w = 40.0f;
+              float w = 42.0f;
               float r = h * 0.5f;
 
               bool clicked = ImGui::InvisibleButton("##sw", ImVec2(w, h));
               if (clicked) *v = !(*v);
 
-              ImU32 bgCol = *v ? ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.35f))
-                               : IM_COL32(28, 34, 48, 255);
+              ImU32 bgCol = *v ? ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.30f))
+                               : IM_COL32(20, 26, 38, 255);
               ImU32 borderCol = *v ? ImGui::ColorConvertFloat4ToU32(accentCol)
-                                   : IM_COL32(70, 82, 105, 220);
+                                   : IM_COL32(62, 76, 102, 230);
               ImU32 knobCol = *v ? ImGui::ColorConvertFloat4ToU32(accentCol)
-                                 : IM_COL32(150, 165, 190, 255);
+                                 : IM_COL32(140, 155, 180, 255);
 
               dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bgCol, r);
-              dl->AddRect(p, ImVec2(p.x + w, p.y + h), borderCol, r, 0, 1.4f);
+              dl->AddRect(p, ImVec2(p.x + w, p.y + h), borderCol, r, 0, 1.5f);
               float knobX = *v ? (p.x + w - r) : (p.x + r);
               if (*v) {
-                  dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 1.5f, ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.25f)));
+                  dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 1.0f, ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.25f)));
               }
               dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 4.0f, knobCol);
 
               ImGui::SameLine(0.0f, 8.0f);
               ImGui::AlignTextToFramePadding();
-              ImGui::TextColored(*v ? ImVec4(0.96f, 0.98f, 1.0f, 1.0f) : ImVec4(0.68f, 0.74f, 0.84f, 1.0f), "%s", label);
+              ImGui::TextColored(*v ? ImVec4(0.98f, 0.99f, 1.0f, 1.0f) : ImVec4(0.66f, 0.72f, 0.84f, 1.0f), "%s", label);
               ImGui::PopID();
               return clicked;
           }
@@ -463,129 +510,139 @@ jobs:
               s.ChildRounding     = 10.0f;
               s.FrameRounding     = 7.0f;
               s.GrabRounding      = 7.0f;
-              s.WindowBorderSize  = 1.2f;
+              s.WindowBorderSize  = 1.3f;
               s.ChildBorderSize   = 1.0f;
               s.WindowPadding     = ImVec2(12, 12);
               s.ItemSpacing       = ImVec2(8, 6);
 
               ImVec4 *c = s.Colors;
-              c[ImGuiCol_WindowBg]         = ImVec4(0.04f, 0.05f, 0.08f, 0.96f);
-              c[ImGuiCol_ChildBg]          = ImVec4(0.07f, 0.09f, 0.14f, 0.92f);
-              c[ImGuiCol_Border]           = ImVec4(0.00f, 0.88f, 1.00f, 0.65f);
-              c[ImGuiCol_FrameBg]          = ImVec4(0.10f, 0.13f, 0.20f, 1.00f);
-              c[ImGuiCol_FrameBgHovered]   = ImVec4(0.14f, 0.19f, 0.28f, 1.00f);
-              c[ImGuiCol_FrameBgActive]    = ImVec4(0.00f, 0.85f, 1.00f, 0.45f);
-              c[ImGuiCol_SliderGrab]       = ImVec4(0.00f, 0.94f, 1.00f, 1.00f);
-              c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.20f, 0.42f, 1.00f);
-              c[ImGuiCol_Button]           = ImVec4(0.09f, 0.13f, 0.21f, 1.00f);
-              c[ImGuiCol_ButtonHovered]    = ImVec4(0.00f, 0.85f, 1.00f, 0.35f);
-              c[ImGuiCol_ButtonActive]     = ImVec4(0.00f, 0.94f, 1.00f, 0.65f);
+              c[ImGuiCol_WindowBg]         = ImVec4(0.03f, 0.04f, 0.07f, 0.96f);
+              c[ImGuiCol_ChildBg]          = ImVec4(0.06f, 0.08f, 0.13f, 0.94f);
+              c[ImGuiCol_Border]           = ImVec4(0.00f, 0.90f, 1.00f, 0.70f);
+              c[ImGuiCol_FrameBg]          = ImVec4(0.09f, 0.12f, 0.19f, 1.00f);
+              c[ImGuiCol_FrameBgHovered]   = ImVec4(0.13f, 0.18f, 0.27f, 1.00f);
+              c[ImGuiCol_FrameBgActive]    = ImVec4(0.00f, 0.88f, 1.00f, 0.45f);
+              c[ImGuiCol_SliderGrab]       = ImVec4(0.00f, 0.95f, 1.00f, 1.00f);
+              c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.22f, 0.44f, 1.00f);
+              c[ImGuiCol_Button]           = ImVec4(0.08f, 0.12f, 0.20f, 1.00f);
+              c[ImGuiCol_ButtonHovered]    = ImVec4(0.00f, 0.88f, 1.00f, 0.35f);
+              c[ImGuiCol_ButtonActive]     = ImVec4(0.00f, 0.95f, 1.00f, 0.65f);
           }
 
-          static inline void RenderOffsetStatusTable() {
+          static inline void RenderTWOffsetTable() {
               ImVec4 okCol   = ImVec4(0.05f, 0.98f, 0.62f, 1.0f);
               ImVec4 failCol = ImVec4(1.00f, 0.28f, 0.38f, 1.0f);
-              ImVec4 waitCol = ImVec4(1.00f, 0.78f, 0.15f, 1.0f);
+              ImVec4 waitCol = ImVec4(1.00f, 0.80f, 0.15f, 1.0f);
 
-              if (ImGui::BeginTable("OffsetVerifyTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-                  ImGui::TableSetupColumn("Component", ImGuiTableColumnFlags_WidthFixed, 125.0f);
-                  ImGui::TableSetupColumn("Memory / Offset", ImGuiTableColumnFlags_WidthStretch);
-                  ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 85.0f);
+              if (ImGui::BeginTable("TWOffsetVerifyTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+                  ImGui::TableSetupColumn("TW 4.7 Module", ImGuiTableColumnFlags_WidthFixed, 125.0f);
+                  ImGui::TableSetupColumn("Live Address", ImGuiTableColumnFlags_WidthStretch);
+                  ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 88.0f);
                   ImGui::TableHeadersRow();
 
                   ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("Anogs Bypass");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("Base: 0x%llX (%d/8)", (unsigned long long)g_Diag.anogsBase, g_Diag.patchedAnogsCount);
-                  ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.patchedAnogsCount == 8) ImGui::TextColored(okCol, "ACTIVE 8/8");
-                  else if (g_Diag.anogsBase != 0)   ImGui::TextColored(waitCol, "READY %d/8", g_Diag.patchedAnogsCount);
-                  else                              ImGui::TextColored(failCol, "WAITING");
-
-                  ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("ESP UWorld");
+                  ImGui::TableSetColumnIndex(0); ImGui::Text("GWorld (TW)");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.uworldAddr);
                   ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.uworldAddr != 0) ImGui::TextColored(okCol, "OK (LOCKED)");
-                  else                        ImGui::TextColored(failCol, "IN-LOBBY");
+                  if (g_Diag.uworldAddr != 0) ImGui::TextColored(okCol, "LOCKED");
+                  else                        ImGui::TextColored(waitCol, "IN-LOBBY");
 
                   ImGui::TableNextRow();
                   ImGui::TableSetColumnIndex(0); ImGui::Text("GNames / UObj");
                   ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX / 0x%llX", (unsigned long long)g_Diag.gnamesAddr, (unsigned long long)g_Diag.guobjectAddr);
                   ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.gnamesAddr != 0 && g_Diag.guobjectAddr != 0) ImGui::TextColored(okCol, "OK (ACTIVE)");
-                  else ImGui::TextColored(waitCol, "STANDBY");
+                  if (g_Diag.guobjectAddr != 0) ImGui::TextColored(okCol, "ACTIVE");
+                  else                          ImGui::TextColored(waitCol, "STANDBY");
 
                   ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("LocalPlayer");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.localPlayerAddr);
+                  ImGui::TableSetColumnIndex(0); ImGui::Text("Actor Decry");
+                  ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.actorDecryAddr);
                   ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.localPlayerAddr != 0) ImGui::TextColored(okCol, "IN-MATCH");
-                  else                             ImGui::TextColored(waitCol, "IN-LOBBY");
+                  if (g_Diag.actorDecryAddr != 0) ImGui::TextColored(okCol, "BOUND");
+                  else                            ImGui::TextColored(failCol, "WAITING");
+
+                  ImGui::TableNextRow();
+                  ImGui::TableSetColumnIndex(0); ImGui::Text("Anogs Guard");
+                  ImGui::TableSetColumnIndex(1); ImGui::Text("Base: 0x%llX (%d/8)", (unsigned long long)g_Diag.anogsBase, g_Diag.patchedAnogsCount);
+                  ImGui::TableSetColumnIndex(2);
+                  if (g_Diag.patchedAnogsCount > 0) ImGui::TextColored(okCol, "SAFE %d/8", g_Diag.patchedAnogsCount);
+                  else                              ImGui::TextColored(waitCol, "STANDBY");
 
                   ImGui::EndTable();
               }
           }
 
-          static inline void RenderMamaHalaTechMenu(bool *pOpen, void *logoTexPtr) {
+          static inline void RenderMamaHalaCyberHUD(bool *pOpen, void *logoTexPtr) {
               if (!pOpen || !(*pOpen)) return;
 
               ApplyCyberTechTheme();
-              ImGui::SetNextWindowSize(ImVec2(495, 420), ImGuiCond_FirstUseEver);
+              ImGui::SetNextWindowSize(ImVec2(500, 435), ImGuiCond_FirstUseEver);
 
-              if (ImGui::Begin("##MAMAHALA_CYBER_HUD", pOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
+              if (ImGui::Begin("##MAMAHALA_TW47_HUD", pOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
                   ImDrawList *dl = ImGui::GetWindowDrawList();
                   ImVec2 wp = ImGui::GetWindowPos();
                   ImVec2 ws = ImGui::GetWindowSize();
 
-                  ImU32 cyanCol = IM_COL32(0, 240, 255, 255);
+                  // Tech HUD Corner Brackets & Top Neon Glow Line
+                  ImU32 cyanCol = IM_COL32(0, 242, 255, 255);
                   ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
-                  float br = 18.0f;
-                  dl->AddLine(wp, ImVec2(wp.x + br, wp.y), cyanCol, 2.5f);
-                  dl->AddLine(wp, ImVec2(wp.x, wp.y + br), cyanCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x - br, wp.y), pinkCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x, wp.y + br), pinkCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x + br, wp.y + ws.y), pinkCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x, wp.y + ws.y - br), pinkCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.5f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.5f);
+                  float br = 20.0f;
+                  dl->AddLine(wp, ImVec2(wp.x + br, wp.y), cyanCol, 2.8f);
+                  dl->AddLine(wp, ImVec2(wp.x, wp.y + br), cyanCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x - br, wp.y), pinkCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x, wp.y + br), pinkCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x + br, wp.y + ws.y), pinkCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x, wp.y + ws.y - br), pinkCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.8f);
+                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.8f);
 
+                  // Header Bar with Custom Circular Logo + MAMAHALA Brand
                   if (logoTexPtr) {
-                      ImGui::Image((ImTextureID)logoTexPtr, ImVec2(24, 24));
-                      ImGui::SameLine();
+                      ImGui::Image((ImTextureID)logoTexPtr, ImVec2(30, 30));
+                      ImGui::SameLine(0.0f, 10.0f);
                   }
-                  ImGui::TextColored(ImVec4(0.00f, 0.94f, 1.00f, 1.0f), "MAMAHALA  //  FLASH 4.7 VIP");
-                  ImGui::SameLine(ws.x - 134.0f);
-                  if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(94, 22))) {
+                  ImGui::BeginGroup();
+                  ImGui::TextColored(ImVec4(0.00f, 0.95f, 1.00f, 1.0f), "MAMAHALA");
+                  ImGui::SameLine();
+                  ImGui::TextColored(ImVec4(1.00f, 0.25f, 0.45f, 1.0f), "// TW 4.7 CYBER VIP");
+                  ImGui::TextColored(ImVec4(0.55f, 0.65f, 0.80f, 1.0f), "com.rekoo.pubgm  |  SAFE ENGINE");
+                  ImGui::EndGroup();
+
+                  ImGui::SameLine(ws.x - 136.0f);
+                  if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(94, 26))) {
                       g_MHConfig.isKurdish = !g_MHConfig.isKurdish;
                   }
                   ImGui::SameLine();
-                  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.12f, 0.25f, 0.90f));
-                  if (ImGui::Button("X", ImVec2(24, 22))) {
+                  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.12f, 0.25f, 0.92f));
+                  if (ImGui::Button("X", ImVec2(26, 26))) {
                       *pOpen = false;
                   }
                   ImGui::PopStyleColor();
 
+                  dl->AddLine(ImVec2(wp.x + 12, wp.y + 48), ImVec2(wp.x + ws.x - 12, wp.y + 48), IM_COL32(0, 240, 255, 90), 1.2f);
                   ImGui::Spacing();
+                  ImGui::Spacing();
+
                   float tabW = (ws.x - 36.0f) / 3.0f;
-                  ImVec4 safeCol = ImVec4(0.05f, 0.95f, 0.62f, 1.0f);
+                  ImVec4 safeCol = ImVec4(0.05f, 0.96f, 0.62f, 1.0f);
                   ImVec4 vipCol  = ImVec4(1.00f, 0.22f, 0.45f, 1.0f);
 
                   ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 0 ? ImVec4(0.04f, 0.45f, 0.34f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("یاری سەیف", "SAFE PLAY"), ImVec2(tabW, 28))) {
+                  if (ImGui::Button(Tr("یاری سەیف", "SAFE ESP"), ImVec2(tabW, 28))) {
                       g_MHConfig.activeTab = 0;
                   }
                   ImGui::PopStyleColor();
 
                   ImGui::SameLine();
                   ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 1 ? ImVec4(0.55f, 0.10f, 0.24f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("فوول VIP", "VIP FULL"), ImVec2(tabW, 28))) {
+                  if (ImGui::Button(Tr("فوول VIP", "VIP POWERS"), ImVec2(tabW, 28))) {
                       g_MHConfig.activeTab = 1;
                   }
                   ImGui::PopStyleColor();
 
                   ImGui::SameLine();
                   ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 2 ? ImVec4(0.05f, 0.35f, 0.58f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("خشتەی ئۆفسێت", "OFFSET TABLE"), ImVec2(tabW, 28))) {
+                  if (ImGui::Button(Tr("خشتەی ئۆفسێت", "TW OFFSETS"), ImVec2(tabW, 28))) {
                       g_MHConfig.activeTab = 2;
                   }
                   ImGui::PopStyleColor();
@@ -594,69 +651,63 @@ jobs:
                   ImGui::BeginChild("CyberContentPane", ImVec2(0, 0), true);
                   if (g_MHConfig.activeTab == 0) {
                       ImGui::Columns(2, "SafeGrid", false);
-                      CyberToggle("esp_on",   Tr("چالاککردنی ESP", "Master ESP"),        &g_MHConfig.espEnable,   safeCol);
-                      CyberToggle("esp_cnt",  Tr("ژمارەی یاریزانان", "Enemy Counter"),     &g_MHConfig.espEnemies,  safeCol);
-                      CyberToggle("esp_box",  Tr("سندوقی دوژمن", "ESP Box"),             &g_MHConfig.espBox,      safeCol);
-                      CyberToggle("esp_skel", Tr("ئێسکەپەیکەر", "ESP Skeleton"),         &g_MHConfig.espSkeleton, safeCol);
-                      CyberToggle("esp_line", Tr("هێڵی ئاڕاستە", "ESP Line"),            &g_MHConfig.espLine,     safeCol);
-                      CyberToggle("esp_hp",   Tr("ئاستی خوێن", "ESP Health"),           &g_MHConfig.espHealth,   safeCol);
-                      CyberToggle("esp_los",  Tr("پشکنینی پشت دیوار", "LineOfSight"),    &g_MHConfig.lineOfSight, safeCol);
+                      CyberSwitch("esp_on",   Tr("چالاککردنی ESP", "Master ESP"),        &g_MHConfig.espEnable,   safeCol);
+                      CyberSwitch("esp_cnt",  Tr("ژمارەی یاریزانان", "Enemy Counter"),     &g_MHConfig.espEnemies,  safeCol);
+                      CyberSwitch("esp_box",  Tr("سندوقی دوژمن", "ESP Box"),             &g_MHConfig.espBox,      safeCol);
+                      CyberSwitch("esp_skel", Tr("ئێسکەپەیکەر", "ESP Skeleton"),         &g_MHConfig.espSkeleton, safeCol);
+                      CyberSwitch("esp_line", Tr("هێڵی ئاڕاستە", "ESP Line"),            &g_MHConfig.espLine,     safeCol);
+                      CyberSwitch("esp_hp",   Tr("ئاستی خوێن", "ESP Health"),           &g_MHConfig.espHealth,   safeCol);
+                      CyberSwitch("esp_los",  Tr("پشکنینی پشت دیوار", "LineOfSight"),    &g_MHConfig.lineOfSight, safeCol);
                       ImGui::NextColumn();
-                      CyberToggle("esp_name", Tr("ناوی دوژمن", "Enemy Name"),            &g_MHConfig.espName,     safeCol);
-                      CyberToggle("esp_team", Tr("ژمارەی تیم", "Team ID"),               &g_MHConfig.espTeamID,   safeCol);
-                      CyberToggle("esp_dist", Tr("دووری دوژمن", "Distance"),             &g_MHConfig.espDistance, safeCol);
-                      CyberToggle("esp_wep",  Tr("چەکی دوژمن", "Enemy Weapon"),          &g_MHConfig.espWeapon,   safeCol);
-                      CyberToggle("esp_360",  Tr("ئاگادارکەرەوەی 360", "360 Alert"),     &g_MHConfig.espAlert360, safeCol);
-                      CyberToggle("esp_grn",  Tr("ئاگادارکەرەوەی بۆمب", "Grenade Warn"), &g_MHConfig.espGrenade,  safeCol);
-                      CyberToggle("esp_bot",  Tr("شاردنەوەی بۆت", "Ignore Bot"),         &g_MHConfig.ignoreBot,   safeCol);
+                      CyberSwitch("esp_name", Tr("ناوی دوژمن", "Enemy Name"),            &g_MHConfig.espName,     safeCol);
+                      CyberSwitch("esp_team", Tr("ژمارەی تیم", "Team ID"),               &g_MHConfig.espTeamID,   safeCol);
+                      CyberSwitch("esp_dist", Tr("دووری دوژمن", "Distance"),             &g_MHConfig.espDistance, safeCol);
+                      CyberSwitch("esp_wep",  Tr("چەکی دوژمن", "Enemy Weapon"),          &g_MHConfig.espWeapon,   safeCol);
+                      CyberSwitch("esp_360",  Tr("ئاگادارکەرەوەی 360", "360 Alert"),     &g_MHConfig.espAlert360, safeCol);
+                      CyberSwitch("esp_grn",  Tr("ئاگادارکەرەوەی بۆمب", "Grenade Warn"), &g_MHConfig.espGrenade,  safeCol);
+                      CyberSwitch("esp_bot",  Tr("شاردنەوەی بۆت", "Ignore Bot"),         &g_MHConfig.ignoreBot,   safeCol);
                       ImGui::Columns(1);
 
                       ImGui::Separator();
-                      CyberToggle("aim_safe", Tr("ئەیمبۆتی سەیف", "Safe Aimbot"), &g_MHConfig.safeAimbot, safeCol);
+                      CyberSwitch("aim_safe", Tr("ئەیمبۆتی سەیف", "Safe Aimbot"), &g_MHConfig.safeAimbot, safeCol);
                       if (g_MHConfig.safeAimbot) {
                           ImGui::SameLine(220);
-                          CyberToggle("aim_fov", Tr("بازنەی ئەیم", "Show FOV"), &g_MHConfig.showFov, safeCol);
+                          CyberSwitch("aim_fov", Tr("بازنەی ئەیم", "Show FOV"), &g_MHConfig.showFov, safeCol);
                           ImGui::SliderFloat(Tr("قەبارەی بازنە (FOV)", "Aim FOV"), &g_MHConfig.aimFov, 30.0f, 300.0f, "%.0f");
                           ImGui::SliderFloat(Tr("نەرمی ئەیم (Smooth)", "Smoothness"), &g_MHConfig.aimSmooth, 2.0f, 15.0f, "%.1f");
                       }
                   } else if (g_MHConfig.activeTab == 1) {
-                      CyberToggle("vip_fly", Tr("فڕینی تەواو (Full Fly)", "Full Fly / Sky Walk"), &g_MHConfig.vipFullFly, vipCol);
+                      CyberSwitch("vip_fly", Tr("فڕینی تەواو (Full Fly)", "Full Fly / Sky Walk"), &g_MHConfig.vipFullFly, vipCol);
                       if (g_MHConfig.vipFullFly) {
                           ImGui::SliderFloat(Tr("خێرایی فڕین", "Fly Speed"), &g_MHConfig.flySpeed, 300.0f, 2000.0f, "%.0f");
                       }
 
-                      CyberToggle("vip_spd", Tr("سورعەتی خێرا (Super Speed)", "Super Speed / Flash"), &g_MHConfig.vipSuperSpeed, vipCol);
+                      CyberSwitch("vip_spd", Tr("سورعەتی خێرا (Super Speed)", "Super Speed / Flash"), &g_MHConfig.vipSuperSpeed, vipCol);
                       if (g_MHConfig.vipSuperSpeed) {
                           ImGui::SliderFloat(Tr("خێرایی ڕاکردن", "Speed Multiplier"), &g_MHConfig.speedMult, 1.2f, 4.5f, "%.1fx");
                       }
 
                       ImGui::Separator();
                       ImGui::Columns(2, "VipGrid", false);
-                      CyberToggle("vip_jmp",  Tr("بازدانی بەرز", "High Jump"),           &g_MHConfig.vipHighJump,   vipCol);
-                      CyberToggle("vip_rec",  Tr("نەمانی لەرزین و بڵاوبوونەوە", "No Recoil & Spread"), &g_MHConfig.vipNoRecoil, vipCol);
-                      CyberToggle("vip_prd",  Tr("پێشبینی فیشەک", "Bullet Prediction"),  &g_MHConfig.vipPrediction, vipCol);
+                      CyberSwitch("vip_jmp",  Tr("بازدانی بەرز", "High Jump"),           &g_MHConfig.vipHighJump,   vipCol);
+                      CyberSwitch("vip_rec",  Tr("نەمانی لەرزین و بڵاوبوونەوە", "No Recoil & Spread"), &g_MHConfig.vipNoRecoil, vipCol);
+                      CyberSwitch("vip_prd",  Tr("پێشبینی فیشەک", "Bullet Prediction"),  &g_MHConfig.vipPrediction, vipCol);
                       ImGui::NextColumn();
-                      CyberToggle("vip_car",  Tr("خێرایی سەیارە", "Speed Car"),          &g_MHConfig.vipSpeedCar,   vipCol);
-                      CyberToggle("vip_ipad", Tr("شاشەی ئایپاد", "iPad View"),           &g_MHConfig.vipIpadView,   vipCol);
+                      CyberSwitch("vip_car",  Tr("خێرایی سەیارە", "Speed Car"),          &g_MHConfig.vipSpeedCar,   vipCol);
+                      CyberSwitch("vip_ipad", Tr("شاشەی ئایپاد", "iPad View"),           &g_MHConfig.vipIpadView,   vipCol);
                       ImGui::Columns(1);
 
                       if (g_MHConfig.vipIpadView) {
                           ImGui::SliderInt(Tr("گۆشەی ئایپاد (FOV)", "iPad FOV"), &g_MHConfig.ipadFov, 80, 140);
                       }
                   } else {
-                      ImGui::TextColored(ImVec4(0.00f, 0.94f, 1.00f, 1.0f), "%s", Tr("پشکنینی ڕاستەوخۆی ئۆفسێتەکانی فلاش 4.7 (com.tencent.igfit):", "LIVE OFFSET DIAGNOSTICS - FLASH 4.7 (com.tencent.igfit):"));
+                      ImGui::TextColored(ImVec4(0.00f, 0.95f, 1.00f, 1.0f), "%s", Tr("پشکنینی ڕاستەوخۆی ئۆفسێتەکانی تایوانی 4.7 (com.rekoo.pubgm):", "LIVE OFFSET DIAGNOSTICS - TAIWAN 4.7 (com.rekoo.pubgm):"));
                       ImGui::Spacing();
-                      RenderOffsetStatusTable();
+                      RenderTWOffsetTable();
                       ImGui::Spacing();
-                      ImGui::Text("Anogs Patches: [1:%s] [2:%s] [3:%s] [4:%s] [5:%s] [6:%s] [7:%s] [8:%s]",
-                          g_Diag.anogsDetails[0] ? "OK" : "X", g_Diag.anogsDetails[1] ? "OK" : "X",
-                          g_Diag.anogsDetails[2] ? "OK" : "X", g_Diag.anogsDetails[3] ? "OK" : "X",
-                          g_Diag.anogsDetails[4] ? "OK" : "X", g_Diag.anogsDetails[5] ? "OK" : "X",
-                          g_Diag.anogsDetails[6] ? "OK" : "X", g_Diag.anogsDetails[7] ? "OK" : "X");
-                      ImGui::Spacing();
-                      if (ImGui::Button(Tr("پشکنین و چالاککردنی بايپاس و ئۆفسێت", "VERIFY OFFSETS & PATCH ANOGS"), ImVec2(-1, 30))) {
-                          GetFlash47UWorld();
-                          InitFlash47Bypass();
+                      if (ImGui::Button(Tr("پشکنین و چالاککردنی ئۆفسێتەکانی تایوانی", "VERIFY TW 4.7 OFFSETS & ANOGS"), ImVec2(-1, 32))) {
+                          GetTW47UWorld();
+                          InitTW47Bypass();
                       }
                   }
                   ImGui::EndChild();
@@ -672,7 +723,7 @@ jobs:
               new_pubg_load = r'''#import "PubgLoad.h"
           #import "metalbiew.h"
           #import "mahoa.h"
-          #import "Flash47Bypass.h"
+          #import "TW47Bypass.h"
           extern bool MenDeal;
 
           @interface ImGuiLoad()
@@ -690,7 +741,7 @@ jobs:
                                                                              usingBlock:^(NSNotification * _Nonnull note) {
                   static dispatch_once_t startOnce;
                   dispatch_once(&startOnce, ^{
-                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                           GetGameBaseAddress();
                           GetAnogsBaseAddress();
                           [[self share] pollAndSetupOverlay];
@@ -734,7 +785,7 @@ jobs:
 
           - (void)pollAndSetupOverlay {
               UIWindow *keyWin = [self findTopWindow];
-              if (!keyWin || keyWin.bounds.size.width < 200 || keyWin.bounds.size.height < 200) {
+              if (!keyWin || keyWin.bounds.size.width < 250 || keyWin.bounds.size.height < 250) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       [self pollAndSetupOverlay];
                   });
@@ -756,13 +807,13 @@ jobs:
               }
 
               if (!iconImageView) {
-                  iconImageView = [[UIImageView alloc] initWithFrame:CGRectMake(24, 100, 52, 52)];
-                  NSData *imageData = [NSData dataWithBytes:g_FlashLogoData length:g_FlashLogoSize];
+                  iconImageView = [[UIImageView alloc] initWithFrame:CGRectMake(26, 95, 54, 54)];
+                  NSData *imageData = [NSData dataWithBytes:g_MHLogoData length:g_MHLogoSize];
                   UIImage *image = [UIImage imageWithData:imageData];
-                  iconImageView.layer.cornerRadius = 26.0;
+                  iconImageView.layer.cornerRadius = 27.0;
                   iconImageView.layer.masksToBounds = YES;
-                  iconImageView.layer.borderWidth = 2.0;
-                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
+                  iconImageView.layer.borderWidth = 2.2;
+                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.95 blue:1.0 alpha:1.0].CGColor;
                   iconImageView.contentMode = UIViewContentModeScaleAspectFill;
                   iconImageView.image = image;
                   iconImageView.userInteractionEnabled = YES;
@@ -782,7 +833,7 @@ jobs:
               if (MenDeal == true) {
                   MenDeal = false;
                   _vna.view.userInteractionEnabled = NO;
-                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.94 blue:1.0 alpha:1.0].CGColor;
+                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.95 blue:1.0 alpha:1.0].CGColor;
               } else {
                   MenDeal = true;
                   _vna.view.userInteractionEnabled = YES;
@@ -819,7 +870,7 @@ jobs:
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
 
-          inject_top = r'''#import "ESP/Flash47Bypass.h"
+          inject_top = r'''#import "ESP/TW47Bypass.h"
           #import "ESP/MamaHalaMenu.h"
           #include <cmath>
           typedef uintptr_t kaddr;
@@ -848,15 +899,15 @@ jobs:
 
           mb = re.sub(
               r"UWorld\s*\*\s*GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0);",
+              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0);",
               mb
           )
           mb = re.sub(
               r"auto\s+GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0);",
+              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0);",
               mb
           )
-          mb = mb.replace("UWorld::GetWorld()", "((UWorld *)(g_MHConfig.espEnable ? GetFlash47UWorld() : 0))")
+          mb = mb.replace("UWorld::GetWorld()", "((UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0))")
 
           mb = mb.replace(
               "if (GWorld) {",
@@ -872,15 +923,17 @@ jobs:
               body = f" {{ return {ret_val}; }}" if ret_val else " { }"
               return code_str[:m.start()] + sig + body + code_str[m.end():]
 
-          for legacy_hud_fn in ("DrawOutlinedText", "DrawTextcan", "DrawCircle", "RenderESP", "Box4Line", "DrawLine", "DrawRect", "DrawBox"):
-              mb = safe_stub_func(mb, legacy_hud_fn)
+          for legacy_fn in ("DrawOutlinedText", "DrawTextcan", "DrawCircle", "RenderESP", "Box4Line", "DrawLine", "DrawRect", "DrawBox"):
+              mb = safe_stub_func(mb, legacy_fn)
 
           mb = safe_stub_func(mb, "GetTargetForAimBotByFOV", "nullptr")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
-              if (!s_mhLogoTex && self.device) {
-                  s_mhLogoTex = CreateTextureFromMemory(self.device, g_FlashLogoData, g_FlashLogoSize);
+              static bool s_triedLogoTex = false;
+              if (MenDeal && !s_triedLogoTex && self.device) {
+                  s_triedLogoTex = true;
+                  s_mhLogoTex = CreateSafeLogoTexture(self.device);
               }
               ESPPlayer = g_MHConfig.espEnable;
               Config.ESPMenu.Enemies = g_MHConfig.espEnemies;
@@ -904,7 +957,7 @@ jobs:
               preferences.Config.SilentAim.Prediction = g_MHConfig.vipPrediction;
               WideView = g_MHConfig.vipIpadView;
               WideValue = g_MHConfig.ipadFov;
-              RenderMamaHalaTechMenu(&MenDeal, (__bridge void *)s_mhLogoTex);
+              RenderMamaHalaCyberHUD(&MenDeal, (__bridge void *)s_mhLogoTex);
           '''
 
           old_menu_start = mb.find('if (MenDeal == true)\n{')
@@ -923,7 +976,7 @@ jobs:
 
           new_gnames = r'''TNameEntryArray *GetGNames() {
               if (!g_MHConfig.espEnable) return 0;
-              uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x105395D00 - 0x100000000ULL);
+              uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x10553879C - 0x100000000ULL);
               if (IsAddressReadable(fnAddr)) {
                   TNameEntryArray *res = ((TNameEntryArray *(*)())fnAddr)();
                   g_Diag.gnamesAddr = (uintptr_t)res;
@@ -1048,11 +1101,11 @@ jobs:
               f.write(mk_content)
 
           with open(os.path.join(engine_dir, "control"), "w") as f:
-              f.write("Package: com.mamahala.flash47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP FLASH 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
+              f.write("Package: com.mamahala.tw47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA VIP TW 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
           EOF
-          python3 configure_lite_project.py
+          python3 configure_tw_project.py
 
-      - name: Compile & Audit Lifecycle-Safe MAMAHALA.dylib
+      - name: Compile & Audit TW 4.7 MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -1068,6 +1121,6 @@ jobs:
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FLASH-4.7-ACTIVEBOOT
+          name: MAMAHALA-TW-4.7-CYBERHUD
           path: output/MAMAHALA.dylib
           if-no-files-found: error
