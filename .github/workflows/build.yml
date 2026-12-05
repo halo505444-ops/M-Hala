@@ -1,6 +1,6 @@
 name: Build MAMAHALA Flash 4.7 (Clean Lite SDK for MeemoApp)
 
-on:
+on: 
   push:
     branches: [ main ]
   workflow_dispatch:
