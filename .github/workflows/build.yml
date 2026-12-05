@@ -1002,6 +1002,9 @@ jobs:
               bool ASTExtraBaseCharacter::IsUsingGrenade() {
                   return false;
               }
+              FVector ASTExtraPlayerCharacter::GetBonePos(const FName& BoneName, const FVector& Offset) {
+                  return this->K2_GetActorLocation();
+              }
           }
           '''
           mb = mb + "\n" + stub_symbols
