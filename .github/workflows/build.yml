@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Auto-Extracted Lite SDK for MeemoApp)
+name: Build MAMAHALA Flash 4.7 (Clean Lite SDK for MeemoApp)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Lite-Size Full ESP, Aimbot & Auto-Extract Used SDK Functions
+      - name: Configure Clean Lite-Size ESP, Aimbot & SDK 4.7 for MeemoApp
         run: |
           cat << 'EOF' > configure_lite_project.py
           import os, re, glob
@@ -873,6 +873,43 @@ jobs:
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
           )
 
+          # فەنکشنەکانی DrawText لەناو metalbiew.mm دەنووسینەوە بۆ سەر ImGui DrawList تا پێویستمان بە Engine_functions.cpp نەبێت
+          imgui_text_helpers = r'''
+          static inline void ImGuiDrawHudText(SDK::FString text, SDK::FVector2D pos, SDK::FLinearColor col, SDK::FLinearColor outlineCol, bool outlined) {
+              if (!text.IsValid()) return;
+              std::string s = text.ToString();
+              if (s.empty()) return;
+              ImDrawList *dl = ImGui::GetBackgroundDrawList();
+              if (!dl) return;
+              ImVec2 p(pos.X, pos.Y);
+              ImU32 c = IM_COL32((int)(col.R * 255), (int)(col.G * 255), (int)(col.B * 255), (int)(col.A * 255));
+              if (outlined) {
+                  ImU32 oc = IM_COL32((int)(outlineCol.R * 255), (int)(outlineCol.G * 255), (int)(outlineCol.B * 255), (int)(outlineCol.A * 255));
+                  dl->AddText(ImVec2(p.x - 1, p.y), oc, s.c_str());
+                  dl->AddText(ImVec2(p.x + 1, p.y), oc, s.c_str());
+                  dl->AddText(ImVec2(p.x, p.y - 1), oc, s.c_str());
+                  dl->AddText(ImVec2(p.x, p.y + 1), oc, s.c_str());
+              }
+              dl->AddText(p, c, s.c_str());
+          }
+          '''
+          mb = mb.replace("bool isInsideFOV(int x, int y);", "bool isInsideFOV(int x, int y);\n" + imgui_text_helpers)
+
+          mb = re.sub(
+              r"void\s+DrawOutlinedText\s*\([^)]*\)\s*\{.*?\n\}",
+              "void DrawOutlinedText(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor, bool bOutline) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
+              mb,
+              count=1,
+              flags=re.DOTALL
+          )
+          mb = re.sub(
+              r"void\s+DrawTextcan\s*\([^)]*\)\s*\{.*?\n\}",
+              "void DrawTextcan(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor, bool bOutline) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
+              mb,
+              count=1,
+              flags=re.DOTALL
+          )
+
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
               if (!s_mhLogoTex && self.device) {
@@ -973,32 +1010,12 @@ jobs:
           with open(mb_path, "w") as f:
               f.write(mb)
 
-          # دەرهێنانی ئۆتۆماتیکی تەنها ئەو فەنکشنانەی SDK کە لە کۆدەکاندا بەکارهاتوون (بۆ پاراستنی قەبارەی سووک)
-          all_code = ""
-          for p in glob.glob(os.path.join(engine_dir, "**", "*.*"), recursive=True):
-              if "SDK" not in p and p.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
-                  with open(p, "r", errors="ignore") as f:
-                      all_code += f.read() + "\n"
-
-          used_methods = set(re.findall(r'(?:->|\.|::)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(', all_code))
-          used_methods.update(["DrawText", "K2_DrawText", "GetObjectName", "FindObject", "ProcessEvent", "GetFullName"])
-
-          extracted_blocks = ['#include "SDK/SDK.hpp"\nnamespace SDK {\n']
-          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*_functions.cpp"), recursive=True):
-              with open(p, "r", errors="ignore") as f:
-                  content = f.read()
-              blocks = re.split(r'\n(?=[A-Za-z0-9_:<>\*\s&]+\s+[A-Za-z0-9_]+::[A-Za-z0-9_]+\s*\()', content)
-              for blk in blocks:
-                  m = re.match(r'[A-Za-z0-9_:<>\*\s&]+\s+([A-Za-z0-9_]+)::([A-Za-z0-9_]+)\s*\(', blk)
-                  if m and m.group(2) in used_methods:
-                      extracted_blocks.append(blk + "\n")
-          extracted_blocks.append("}\n")
-
-          with open(os.path.join(engine_dir, "SDK_UsedOnly.cpp"), "w") as out:
-              out.writelines(extracted_blocks)
-
-          basic_cpps = [os.path.relpath(p, engine_dir) for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*Basic.cpp"), recursive=True)]
-          sdk_files_str = " ".join(basic_cpps) + " SDK_UsedOnly.cpp"
+          essential_sdk = []
+          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
+              bn = os.path.basename(p).lower()
+              if "basic.cpp" in bn or "coreuobject_functions.cpp" in bn:
+                  essential_sdk.append(os.path.relpath(p, engine_dir))
+          sdk_files_str = " ".join(essential_sdk)
 
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
