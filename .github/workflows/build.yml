@@ -873,7 +873,7 @@ jobs:
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
           )
 
-          # فەنکشنەکانی DrawText لەناو metalbiew.mm دەنووسینەوە بۆ سەر ImGui DrawList تا پێویستمان بە Engine_functions.cpp نەبێت
+          # فەنکشنەکانی DrawText لەناو metalbiew.mm بە پارامیتەری ئیختیاری بۆ ئەوەی 5 یان 6 پارامیتەر هەردووکیان کار بکەن
           imgui_text_helpers = r'''
           static inline void ImGuiDrawHudText(SDK::FString text, SDK::FVector2D pos, SDK::FLinearColor col, SDK::FLinearColor outlineCol, bool outlined) {
               if (!text.IsValid()) return;
@@ -897,14 +897,14 @@ jobs:
 
           mb = re.sub(
               r"void\s+DrawOutlinedText\s*\([^)]*\)\s*\{.*?\n\}",
-              "void DrawOutlinedText(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor, bool bOutline) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
+              "void DrawOutlinedText(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor = SDK::FLinearColor(0,0,0,1), bool bOutline = true) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
               mb,
               count=1,
               flags=re.DOTALL
           )
           mb = re.sub(
               r"void\s+DrawTextcan\s*\([^)]*\)\s*\{.*?\n\}",
-              "void DrawTextcan(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor, bool bOutline) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
+              "void DrawTextcan(SDK::AHUD* HUD, SDK::FString Text, SDK::FVector2D Pos, SDK::FLinearColor TextColor, SDK::FLinearColor OutlineColor = SDK::FLinearColor(0,0,0,1), bool bOutline = true) { ImGuiDrawHudText(Text, Pos, TextColor, OutlineColor, bOutline); }",
               mb,
               count=1,
               flags=re.DOTALL
