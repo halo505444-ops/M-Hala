@@ -1,4 +1,4 @@
-name: Build MAMAHALA TW 4.7 (Zero-Crash Cyber HUD)
+name: Build MAMAHALA TW 4.7 (Full Size & Safe Boot)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure TW 4.7 Project & Cyber HUD
+      - name: Configure Safe Boot & Full TW 4.7 Build
         run: |
           cat << 'EOF' > configure_tw_project.py
           import os, re, glob
@@ -40,7 +40,8 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          for root, _, files in os.walk(engine_dir):
+          # 1. Neutralize ALL early-boot crashes, exit/abort calls, and old Bundle IDs across ALL files
+          for root, _, files in os.walk("work_dir"):
               if "SDK" in root:
                   continue
               for fname in files:
@@ -52,14 +53,16 @@ jobs:
                       new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
                       for old_bid in ("com.tencent.ig", "com.tencent.igfit", "com.vng.pubgmobile", "com.pubg.krmobile"):
                           new_txt = new_txt.replace(f'"{old_bid}"', '"com.rekoo.pubgm"')
-                      new_txt = re.sub(r'\bexit\s*\(\s*0\s*\)\s*;', '// exit bypassed;', new_txt)
+                      new_txt = re.sub(r'\bexit\s*\(\s*[^)]*\)\s*;', '// exit bypassed;', new_txt)
+                      new_txt = re.sub(r'\b_exit\s*\(\s*[^)]*\)\s*;', '// _exit bypassed;', new_txt)
                       new_txt = re.sub(r'\babort\s*\(\s*\)\s*;', '// abort bypassed;', new_txt)
                       new_txt = re.sub(r'\+\s*\(\s*void\s*\)\s*load\b', '+ (void)disabled_legacy_load', new_txt)
-                      new_txt = re.sub(r'__attribute__\s*\(\s*\(\s*constructor\s*\)\s*\)', '', new_txt)
+                      new_txt = re.sub(r'__attribute__\s*\(\s*\(\s*constructor[^)]*\)\s*\)', '', new_txt)
                       if new_txt != txt:
                           with open(fpath, "w") as f:
                               f.write(new_txt)
 
+          # 2. Embed custom logo (IMG_5339.JPG)
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -76,6 +79,7 @@ jobs:
               out.write(f"static const unsigned int g_MHLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_MHLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
+          # 3. Kurdish RTL Shaper
           kurdish_shaper = r'''#pragma once
           #include <string>
           #include <vector>
@@ -231,6 +235,7 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
+          # 4. TW 4.7 Offsets & Memory Safe Guard
           bypass_code = r'''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -238,10 +243,8 @@ jobs:
           #import <mach/mach.h>
           #import <mach-o/dyld.h>
           #import <libkern/OSCacheControl.h>
-          #import <dlfcn.h>
           #import "MamaHalaLogo.h"
 
-          // Taiwan (TW 4.7.0 - com.rekoo.pubgm) Official Offsets
           namespace TW47Offsets {
               static constexpr uintptr_t GUObjectArray      = 0x10AF7CE68;
               static constexpr uintptr_t GName_Function     = 0x10553879C;
@@ -255,7 +258,6 @@ jobs:
               uintptr_t gameBase        = 0;
               uintptr_t anogsBase       = 0;
               int patchedAnogsCount     = 0;
-              bool anogsDetails[8]      = {false};
               uintptr_t uworldAddr      = 0;
               uintptr_t gnamesAddr      = 0;
               uintptr_t guobjectAddr    = 0;
@@ -264,7 +266,6 @@ jobs:
           };
 
           static OffsetLiveDiagnostics g_Diag;
-          static int g_PatchedAnogsCount = 0;
 
           static inline bool IsAddressReadable(uintptr_t addr) {
               if (addr < 0x100000000ULL || addr > 0xFFFFFFFF0000ULL) return false;
@@ -312,16 +313,6 @@ jobs:
                       uworld = ptr1;
                   }
               }
-              if (!uworld) {
-                  uintptr_t fnAddr = base + (TW47Offsets::GWorld_Function - 0x100000000ULL);
-                  if (IsAddressReadable(fnAddr)) {
-                      uintptr_t res = ((uintptr_t (*)())fnAddr)();
-                      if (IsAddressReadable(res)) {
-                          uworld = res;
-                      }
-                  }
-              }
-
               g_Diag.uworldAddr = uworld;
               return uworld;
           }
@@ -341,7 +332,6 @@ jobs:
           static inline bool IsArm64FunctionPrologue(uintptr_t target) {
               if (!IsAddressReadable(target)) return false;
               uint32_t firstInsn = SafeRead<uint32_t>(target);
-              // Verify instruction is STP or SUB SP (valid ARM64 function start) before patching
               bool isSubSp = ((firstInsn & 0xFF0003FF) == 0xD10003FF);
               bool isStp   = ((firstInsn & 0xFFC00000) == 0xA9800000) || ((firstInsn & 0xFFC00000) == 0x6D800000) || ((firstInsn & 0xFFC003E0) == 0xA90003E0);
               return (isSubSp || isStp);
@@ -358,10 +348,7 @@ jobs:
               kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
               if (kr != KERN_SUCCESS) return false;
 
-              uint32_t insns[2] = {
-                  0xD2800000, // mov x0, #0
-                  0xD65F03C0  // ret
-              };
+              uint32_t insns[2] = { 0xD2800000, 0xD65F03C0 };
               memcpy((void *)target, insns, sizeof(insns));
 
               vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
@@ -381,11 +368,8 @@ jobs:
 
               int patchedCount = 0;
               for (int i = 0; i < 8; i++) {
-                  bool ok = PatchAnogsReturnZero(anogsBase, anogsChecks[i]);
-                  g_Diag.anogsDetails[i] = ok;
-                  if (ok) patchedCount++;
+                  if (PatchAnogsReturnZero(anogsBase, anogsChecks[i])) patchedCount++;
               }
-              g_PatchedAnogsCount = patchedCount;
               g_Diag.patchedAnogsCount = patchedCount;
               return patchedCount;
           }
@@ -425,6 +409,7 @@ jobs:
           with open(os.path.join(esp_dir, "TW47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
+          # 5. Cyber-Tech HUD Menu
           menu_code = r'''#pragma once
           #import "imgui/imgui.h"
           #import "TW47Bypass.h"
@@ -583,7 +568,6 @@ jobs:
                   ImVec2 wp = ImGui::GetWindowPos();
                   ImVec2 ws = ImGui::GetWindowSize();
 
-                  // Tech HUD Corner Brackets & Top Neon Glow Line
                   ImU32 cyanCol = IM_COL32(0, 242, 255, 255);
                   ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
                   float br = 20.0f;
@@ -596,7 +580,6 @@ jobs:
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.8f);
                   dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.8f);
 
-                  // Header Bar with Custom Circular Logo + MAMAHALA Brand
                   if (logoTexPtr) {
                       ImGui::Image((ImTextureID)logoTexPtr, ImVec2(30, 30));
                       ImGui::SameLine(0.0f, 10.0f);
@@ -718,11 +701,11 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
+          # 6. Safe Delayed Loader (Waits 15s after app launch so game engine finishes booting)
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = r'''#import "PubgLoad.h"
           #import "metalbiew.h"
-          #import "mahoa.h"
           #import "TW47Bypass.h"
           extern bool MenDeal;
 
@@ -732,22 +715,13 @@ jobs:
 
           @implementation ImGuiLoad
           static UIImageView *iconImageView;
-          static id s_activeObserver;
 
           + (void)load {
-              s_activeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
-                                                                                 object:nil
-                                                                                  queue:[NSOperationQueue mainQueue]
-                                                                             usingBlock:^(NSNotification * _Nonnull note) {
-                  static dispatch_once_t startOnce;
-                  dispatch_once(&startOnce, ^{
-                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                          GetGameBaseAddress();
-                          GetAnogsBaseAddress();
-                          [[self share] pollAndSetupOverlay];
-                      });
-                  });
-              }];
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  GetGameBaseAddress();
+                  GetAnogsBaseAddress();
+                  [[self share] pollAndSetupOverlay];
+              });
           }
 
           + (instancetype)share {
@@ -866,6 +840,7 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
+          # 7. Patch metalbiew.mm cleanly without stripping out the engine
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
@@ -1078,6 +1053,7 @@ jobs:
                   essential_sdk.append(os.path.relpath(p, engine_dir))
           sdk_files_str = " ".join(essential_sdk)
 
+          # Keep full binary intact without -dead_strip so constructors & ImGui stay complete
           mk_content = f'''THEOS ?= $(HOME)/theos
           ARCHS = arm64
           DEBUG = 0
@@ -1090,9 +1066,8 @@ jobs:
           MAMAHALA_INSTALL_PATH = @executable_path/Frameworks
           MAMAHALA_USE_SUBSTRATE = 0
           MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
-          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-everything
+          MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
-          MAMAHALA_LDFLAGS = -Wl,-dead_strip
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/library.mk
@@ -1121,6 +1096,6 @@ jobs:
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-TW-4.7-CYBERHUD
+          name: MAMAHALA-TW-4.7-FULLSIZE
           path: output/MAMAHALA.dylib
           if-no-files-found: error
