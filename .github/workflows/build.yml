@@ -874,6 +874,7 @@ jobs:
           mb = safe_stub_func(mb, "DrawOutlinedText")
           mb = safe_stub_func(mb, "DrawTextcan")
           mb = safe_stub_func(mb, "DrawCircle")
+          mb = safe_stub_func(mb, "RenderESP")
 
           sync_block = r'''
               static id<MTLTexture> s_mhLogoTex = nil;
@@ -989,6 +990,9 @@ jobs:
               void UGameplayStatics::GetAllActorsOfClass(UObject* WorldContextObject, UClass* ActorClass, TArray<AActor*>* OutActors) {
               }
               bool UGameplayStatics::ProjectWorldToScreen(APlayerController* Player, const FVector& WorldPosition, bool bPlayerViewportRelative, FVector2D* ScreenPosition) {
+                  return false;
+              }
+              bool ASTExtraBaseCharacter::IsUsingGrenade() {
                   return false;
               }
           }
