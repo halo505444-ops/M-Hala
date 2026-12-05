@@ -39,7 +39,7 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
-          # 0. چاککردنی ڕێچکەی SDK.hpp و Reachability لە هەموو فایلەکانی پڕۆژەکەدا (لەوانەش metalbiew.h و UE4.h)
+          # 0. چاککردنی ڕێچکەی SDK.hpp و Reachability لە هەموو فایلەکانی پڕۆژەکەدا
           for root, _, files in os.walk(engine_dir):
               for fname in files:
                   if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
@@ -977,7 +977,7 @@ jobs:
           with open(mb_path, "w") as f:
               f.write(mb)
 
-          # 7. گۆڕینی تەنها ناوە دیارەکانی مینۆ بۆ MAMAHALA
+          # 7. گۆڕینی تەنها ناوە دیارەکانی مینۆ بۆ MAMAHALA (بەبێ دەستکاریکردنی فۆڵدەری imgui و SDK)
           def rebrand_line(line):
               if line.lstrip().startswith(("#import", "#include")):
                   return line
@@ -993,6 +993,8 @@ jobs:
               return re.sub(r'(@?"(?:\\.|[^"\\])*")', repl, line)
 
           for root, _, files in os.walk(engine_dir):
+              if "imgui" in root or "SDK" in root:
+                  continue
               for fname in files:
                   if not fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
                       continue
