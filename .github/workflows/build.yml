@@ -1,4 +1,4 @@
-name: Build MAMAHALA Flash 4.7 (Safe Boot - No Black Screen)
+name: Build MAMAHALA Flash 4.7 (Clean Active-Lifecycle Boot)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
           rm -rf sdk_tmp
 
-      - name: Configure Safe-Boot ESP, Aimbot & SDK 4.7
+      - name: Configure Lifecycle-Safe Project & SDK 4.7
         run: |
           cat << 'EOF' > configure_lite_project.py
           import os, re, glob
@@ -40,6 +40,7 @@ jobs:
           engine_dir = "work_dir/ENGINE"
           esp_dir = os.path.join(engine_dir, "ESP")
 
+          # 1. Neutralize ALL hidden +load, constructors, and exit calls across the entire project
           for root, _, files in os.walk(engine_dir):
               if "SDK" in root:
                   continue
@@ -53,22 +54,14 @@ jobs:
                       for old_bid in ("com.tencent.ig", "com.vng.pubgmobile", "com.pubg.krmobile", "com.rekoo.pubgm"):
                           new_txt = new_txt.replace(f'"{old_bid}"', '"com.tencent.igfit"')
                       new_txt = re.sub(r'\bexit\s*\(\s*0\s*\)\s*;', '// exit bypassed;', new_txt)
+                      new_txt = re.sub(r'\babort\s*\(\s*\)\s*;', '// abort bypassed;', new_txt)
+                      new_txt = re.sub(r'\+\s*\(\s*void\s*\)\s*load\b', '+ (void)disabled_legacy_load', new_txt)
+                      new_txt = re.sub(r'__attribute__\s*\(\s*\(\s*constructor\s*\)\s*\)', '', new_txt)
                       if new_txt != txt:
                           with open(fpath, "w") as f:
                               f.write(new_txt)
 
-          auth_dir = os.path.join(engine_dir, "authcheatbot")
-          if os.path.exists(auth_dir):
-              for fname in os.listdir(auth_dir):
-                  if fname.endswith((".m", ".mm")):
-                      fpath = os.path.join(auth_dir, fname)
-                      with open(fpath, "r", errors="ignore") as f:
-                          atxt = f.read()
-                      atxt = atxt.replace("+ (void)load", "+ (void)disabled_load")
-                      atxt = atxt.replace("+(void)load", "+(void)disabled_load")
-                      with open(fpath, "w") as f:
-                          f.write(atxt)
-
+          # 2. Embed Custom Logo
           logo_path = "IMG_5339.JPG"
           if not os.path.exists(logo_path):
               for f in glob.glob("*"):
@@ -85,6 +78,7 @@ jobs:
               out.write(f"static const unsigned int g_FlashLogoSize = {len(logo_bytes)};\n")
               out.write(f"static const unsigned char g_FlashLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
 
+          # 3. Kurdish Sorani Text Shaper
           kurdish_shaper = r'''#pragma once
           #include <string>
           #include <vector>
@@ -240,6 +234,7 @@ jobs:
           with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
               out.write(kurdish_shaper)
 
+          # 4. Flash 4.7 Offsets & Bypass
           bypass_code = r'''#pragma once
           #import <Foundation/Foundation.h>
           #import <UIKit/UIKit.h>
@@ -387,6 +382,7 @@ jobs:
           with open(os.path.join(esp_dir, "Flash47Bypass.h"), "w") as out:
               out.write(bypass_code)
 
+          # 5. Menu UI
           menu_code = r'''#pragma once
           #import "imgui/imgui.h"
           #import "Flash47Bypass.h"
@@ -676,6 +672,7 @@ jobs:
           with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
               out.write(menu_code)
 
+          # 6. Only activate after UIApplicationDidBecomeActiveNotification (zero pre-launch freeze)
           pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
           if os.path.exists(pubg_load_path):
               new_pubg_load = r'''#import "PubgLoad.h"
@@ -690,13 +687,22 @@ jobs:
 
           @implementation ImGuiLoad
           static UIImageView *iconImageView;
+          static id s_activeObserver;
 
           + (void)load {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  GetGameBaseAddress();
-                  GetAnogsBaseAddress();
-                  [[self share] pollAndSetupOverlay];
-              });
+              s_activeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                                                 object:nil
+                                                                                  queue:[NSOperationQueue mainQueue]
+                                                                             usingBlock:^(NSNotification * _Nonnull note) {
+                  static dispatch_once_t startOnce;
+                  dispatch_once(&startOnce, ^{
+                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                          GetGameBaseAddress();
+                          GetAnogsBaseAddress();
+                          [[self share] pollAndSetupOverlay];
+                      });
+                  });
+              }];
           }
 
           + (instancetype)share {
@@ -815,6 +821,7 @@ jobs:
               with open(pubg_load_path, "w") as f:
                   f.write(new_pubg_load)
 
+          # 7. Patch metalbiew.mm
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
           with open(mb_path, "r", errors="ignore") as f:
               mb = f.read()
@@ -971,10 +978,11 @@ jobs:
           with open(mb_path, "w") as f:
               f.write(mb)
 
+          # 8. Only compile minimal SDK files to eliminate heavy static initializers
           essential_sdk = []
           for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
               bn = os.path.basename(p).lower()
-              if any(k in bn for k in ("basic.cpp", "coreuobject_functions.cpp", "engine_functions.cpp", "shadowtrackerextra_functions.cpp")):
+              if any(k in bn for k in ("basic.cpp", "coreuobject_functions.cpp")):
                   essential_sdk.append(os.path.relpath(p, engine_dir))
           sdk_files_str = " ".join(essential_sdk)
 
@@ -1005,7 +1013,7 @@ jobs:
           EOF
           python3 configure_lite_project.py
 
-      - name: Compile & Audit Safe-Boot MAMAHALA.dylib
+      - name: Compile & Audit Lifecycle-Safe MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -1021,6 +1029,6 @@ jobs:
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-FLASH-4.7-SAFEBOOT
+          name: MAMAHALA-FLASH-4.7-ACTIVEBOOT
           path: output/MAMAHALA.dylib
           if-no-files-found: error
