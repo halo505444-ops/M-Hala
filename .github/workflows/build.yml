@@ -821,6 +821,7 @@ jobs:
 
           inject_top = r'''#import "ESP/Flash47Bypass.h"
           #import "ESP/MamaHalaMenu.h"
+          #include <cmath>
           typedef uintptr_t kaddr;
           bool isInsideFOV(int x, int y);
           '''
@@ -973,6 +974,15 @@ jobs:
           namespace SDK {
               FVector USceneComponent::K2_GetComponentLocation() {
                   return this->RelativeLocation;
+              }
+              FVector AActor::GetActorForwardVector() {
+                  if (!this->RootComponent) return FVector(1.0f, 0.0f, 0.0f);
+                  float pitch = this->RootComponent->RelativeRotation.Pitch * (3.14159265f / 180.0f);
+                  float yaw   = this->RootComponent->RelativeRotation.Yaw   * (3.14159265f / 180.0f);
+                  float cp = std::cos(pitch);
+                  return FVector(cp * std::cos(yaw), cp * std::sin(yaw), std::sin(pitch));
+              }
+              void UGameplayStatics::GetAllActorsOfClass(UObject* WorldContextObject, UClass* ActorClass, TArray<AActor*>* OutActors) {
               }
           }
           '''
