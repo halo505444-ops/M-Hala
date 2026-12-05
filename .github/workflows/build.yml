@@ -239,6 +239,7 @@ jobs:
 
           TWEAK_NAME = MAMAHALA
 
+          MAMAHALA_INSTALL_PATH = @rpath
           MAMAHALA_FRAMEWORKS = IOKit UIKit Foundation Security QuartzCore CoreGraphics
           MAMAHALA_CFLAGS = -w -fobjc-arc -Wno-everything
           MAMAHALA_FILES = MamaHalaSafe.mm
@@ -253,7 +254,7 @@ jobs:
           EOF
           python3 make_safe_dylib.py
 
-      - name: Compile & Fix Install Name for Non-Jailbroken IPA
+      - name: Compile MAMAHALA.dylib
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -261,8 +262,6 @@ jobs:
           make -j4
           mkdir -p ../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../output/MAMAHALA.dylib \;
-          install_name_tool -id "@rpath/MAMAHALA.dylib" ../output/MAMAHALA.dylib
-          ldid -S ../output/MAMAHALA.dylib
 
       - name: Upload Fixed MAMAHALA.dylib
         uses: actions/upload-artifact@v4
