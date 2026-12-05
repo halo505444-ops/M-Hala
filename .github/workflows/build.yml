@@ -1,6 +1,6 @@
 name: Build MAMAHALA Flash 4.7 (Clean Lite SDK for MeemoApp)
 
-on: 
+on:
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -873,7 +873,6 @@ jobs:
               "if (GWorld && IsAddressReadable((uintptr_t)GWorld)) {"
           )
 
-          # فەنکشنەکانی DrawOutlinedText و DrawTextcan بە فەنکشنی No-Op ئارام دەگۆڕین و هەموو هێڵکارییەکان بە ImGui دەکەین
           def safe_stub_func(code_str, func_name):
               pattern = r"(void\s+" + func_name + r"\s*\([^)]*\))\s*\{.*?\n\}"
               m = re.search(pattern, code_str, flags=re.DOTALL)
@@ -988,7 +987,7 @@ jobs:
           essential_sdk = []
           for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
               bn = os.path.basename(p).lower()
-              if "basic.cpp" in bn or "coreuobject_functions.cpp" in bn:
+              if any(k in bn for k in ("basic.cpp", "coreuobject_functions.cpp", "engine_functions.cpp", "shadowtrackerextra_functions.cpp")):
                   essential_sdk.append(os.path.relpath(p, engine_dir))
           sdk_files_str = " ".join(essential_sdk)
 
@@ -1005,7 +1004,7 @@ jobs:
           MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
           MAMAHALA_CCFLAGS = -w -std=c++17 -ISDK -fno-rtti -fno-exceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-everything
           MAMAHALA_CFLAGS = -w -fobjc-arc -ISDK -Wno-everything
-          MAMAHALA_LDFLAGS = -Wl,-dead_strip
+          MAMAHALA_LDFLAGS = -Wl,-dead_strip -Wl,-undefined,dynamic_lookup
           MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
 
           include $(THEOS_MAKE_PATH)/tweak.mk
@@ -1028,7 +1027,7 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd work_dir/ENGINE
-          make -j4 || (echo "=== ERROR DETAILS ===" && make -j1 2>&1 | grep -A 5 "error:" | head -n 45 && exit 1)
+          make -j4 || (echo "=== LINKER DETAILS ===" && make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
           mkdir -p ../../output
           find .theos -name "MAMAHALA.dylib" -exec cp -f {} ../../output/MAMAHALA.dylib \;
           ls -lh ../../output/MAMAHALA.dylib
