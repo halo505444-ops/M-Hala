@@ -1,4 +1,4 @@
-name: Build Full MAMAHALA TW 4.7 (PROJECT-NOCRASH + SDK 4.7)
+name: Build Full MAMAHALA TW 4.7 (No Menu Touch)
 
 on:
   push:
@@ -24,973 +24,62 @@ jobs:
 
       - name: Extract PROJECT-NOCRASH.zip & MUELLER SDK IOS 4.7.zip
         run: |
+          rm -rf work_dir sdk_tmp
           unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
-          mkdir -p work_dir/ENGINE/SDK
+          ENGINE_DIR=$(find work_dir -name "metalbiew.mm" -exec dirname {} \; | head -n 1)
+          [ -z "$ENGINE_DIR" ] && exit 1
+          echo "ENGINE_DIR=$ENGINE_DIR" >> $GITHUB_ENV
+
+          mkdir -p "$ENGINE_DIR/SDK"
           unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
-          SDK_HPP_FILE=$(find sdk_tmp -name "SDK.hpp" | head -n 1)
-          SDK_HPP_DIR=$(dirname "$SDK_HPP_FILE")
-          cp -rf "$SDK_HPP_DIR"/* work_dir/ENGINE/SDK/
+          SDK_DIR=$(find sdk_tmp -type d -name "SDK" | head -n 1)
+          [ -z "$SDK_DIR" ] && exit 1
+          cp -rf "$SDK_DIR"/* "$ENGINE_DIR/SDK/"
           rm -rf sdk_tmp
 
-      - name: Integrate TW 4.7 Offsets, Custom Logo & Cyber HUD into PROJECT-NOCRASH
+      - name: Auto-Patch Offsets, Bundle IDs & SDK Includes (Menu Untouched)
+        env:
+          ENGINE_DIR: ${{ env.ENGINE_DIR }}
         run: |
-          cat << 'EOF' > patch_full_project.py
+          python3 - <<'EOF'
           import os, re, glob
 
-          engine_dir = "work_dir/ENGINE"
-          esp_dir = os.path.join(engine_dir, "ESP")
+          engine_dir = os.environ["ENGINE_DIR"]
+          root_dir = os.path.dirname(engine_dir)
 
-          # 1. Update Bundle IDs to TW (com.rekoo.pubgm) & fix SDK include paths across all project files
-          for root, _, files in os.walk("work_dir"):
-              if "SDK" in root:
+          for r, _, files in os.walk(root_dir):
+              if os.path.abspath(r).startswith(os.path.abspath(os.path.join(engine_dir, "SDK"))):
                   continue
               for fname in files:
                   if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
-                      fpath = os.path.join(root, fname)
-                      with open(fpath, "r", errors="ignore") as f:
-                          txt = f.read()
+                      fpath = os.path.join(r, fname)
+                      txt = open(fpath, "r", errors="ignore").read()
                       new_txt = txt.replace('"../SDK.hpp"', '"../SDK/SDK.hpp"')
                       new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
                       for old_bid in ("com.tencent.ig", "com.tencent.igfit", "com.vng.pubgmobile", "com.pubg.krmobile"):
                           new_txt = new_txt.replace(f'"{old_bid}"', '"com.rekoo.pubgm"')
-                      new_txt = re.sub(r'\bexit\s*\(\s*[^)]*\)\s*;', '// exit bypassed;', new_txt)
-                      new_txt = re.sub(r'\b_exit\s*\(\s*[^)]*\)\s*;', '// _exit bypassed;', new_txt)
-                      new_txt = re.sub(r'\babort\s*\(\s*\)\s*;', '// abort bypassed;', new_txt)
                       if new_txt != txt:
-                          with open(fpath, "w") as f:
-                              f.write(new_txt)
+                          open(fpath, "w").write(new_txt)
 
-          # 2. Convert User Logo (IMG_5339.JPG) to C Byte Array
-          logo_path = "IMG_5339.JPG"
-          if not os.path.exists(logo_path):
-              for f in glob.glob("*"):
-                  if f.lower().endswith((".jpg", ".jpeg", ".png")):
-                      logo_path = f
-                      break
-
-          with open(logo_path, "rb") as f:
-              logo_bytes = f.read()
-
-          hex_array = ", ".join(f"0x{b:02X}" for b in logo_bytes)
-          with open(os.path.join(esp_dir, "MamaHalaLogo.h"), "w") as out:
-              out.write("#pragma once\n")
-              out.write(f"static const unsigned int g_MHLogoSize = {len(logo_bytes)};\n")
-              out.write(f"static const unsigned char g_MHLogoData[{len(logo_bytes)}] = {{\n    {hex_array}\n}};\n")
-
-          # 3. Kurdish RTL Shaper
-          kurdish_shaper = r'''#pragma once
-          #include <string>
-          #include <vector>
-          #include <unordered_map>
-          #include <algorithm>
-          #include <cstdint>
-
-          struct GlyphForms {
-              uint32_t iso, fin, ini, med;
-              bool connectsNext;
-          };
-
-          static const std::unordered_map<uint32_t, GlyphForms>& GetKurdishGlyphMap() {
-              static const std::unordered_map<uint32_t, GlyphForms> m = {
-                  {0x0626, {0xFE89, 0xFE8A, 0xFE8B, 0xFE8C, true}},
-                  {0x0627, {0xFE8D, 0xFE8E, 0xFE8D, 0xFE8E, false}},
-                  {0x0622, {0xFE81, 0xFE82, 0xFE81, 0xFE82, false}},
-                  {0x0628, {0xFE8F, 0xFE90, 0xFE91, 0xFE92, true}},
-                  {0x067E, {0xFB56, 0xFB57, 0xFB58, 0xFB59, true}},
-                  {0x062A, {0xFE95, 0xFE96, 0xFE97, 0xFE98, true}},
-                  {0x062C, {0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0, true}},
-                  {0x0686, {0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D, true}},
-                  {0x062D, {0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4, true}},
-                  {0x062E, {0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8, true}},
-                  {0x062F, {0xFEA9, 0xFEAA, 0xFEA9, 0xFEAA, false}},
-                  {0x0631, {0xFEAD, 0xFEAE, 0xFEAD, 0xFEAE, false}},
-                  {0x0695, {0xFB8C, 0xFB8D, 0xFB8C, 0xFB8D, false}},
-                  {0x0632, {0xFEAF, 0xFEB0, 0xFEAF, 0xFEB0, false}},
-                  {0x0698, {0xFB8A, 0xFB8B, 0xFB8A, 0xFB8B, false}},
-                  {0x0633, {0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4, true}},
-                  {0x0634, {0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8, true}},
-                  {0x0639, {0xFEC9, 0xFECA, 0xFECB, 0xFECC, true}},
-                  {0x063A, {0xFECD, 0xFECE, 0xFECF, 0xFED0, true}},
-                  {0x0641, {0xFED1, 0xFED2, 0xFED3, 0xFED4, true}},
-                  {0x06A4, {0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D, true}},
-                  {0x0642, {0xFED5, 0xFED6, 0xFED7, 0xFED8, true}},
-                  {0x06A9, {0xFB8E, 0xFB8F, 0xFB90, 0xFB91, true}},
-                  {0x0643, {0xFED9, 0xFEDA, 0xFEDB, 0xFEDC, true}},
-                  {0x06AF, {0xFB92, 0xFB93, 0xFB94, 0xFB95, true}},
-                  {0x0644, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
-                  {0x06B5, {0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0, true}},
-                  {0x0645, {0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4, true}},
-                  {0x0646, {0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8, true}},
-                  {0x0647, {0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC, true}},
-                  {0x06BE, {0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD, true}},
-                  {0x06D5, {0xFEE9, 0xFEEA, 0xFEE9, 0xFEEA, false}},
-                  {0x0648, {0xFEED, 0xFEEE, 0xFEED, 0xFEEE, false}},
-                  {0x06C6, {0xFBD9, 0xFBDA, 0xFBD9, 0xFBDA, false}},
-                  {0x06CC, {0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, true}},
-                  {0x064A, {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4, true}},
-                  {0x06CE, {0xFBE4, 0xFBE5, 0xFBE8, 0xFBE9, true}}
-              };
-              return m;
-          }
-
-          static inline std::vector<uint32_t> Utf8ToCodepoints(const std::string &s) {
-              std::vector<uint32_t> out;
-              size_t i = 0;
-              while (i < s.size()) {
-                  uint8_t c = (uint8_t)s[i];
-                  if (c < 0x80) { out.push_back(c); i += 1; }
-                  else if ((c >> 5) == 0x6 && i + 1 < s.size()) {
-                      out.push_back(((c & 0x1F) << 6) | (s[i+1] & 0x3F)); i += 2;
-                  } else if ((c >> 4) == 0xE && i + 2 < s.size()) {
-                      out.push_back(((c & 0x0F) << 12) | ((s[i+1] & 0x3F) << 6) | (s[i+2] & 0x3F)); i += 3;
-                  } else if ((c >> 3) == 0x1E && i + 3 < s.size()) {
-                      out.push_back(((c & 0x07) << 18) | ((s[i+1] & 0x3F) << 12) | ((s[i+2] & 0x3F) << 6) | (s[i+3] & 0x3F)); i += 4;
-                  } else { i += 1; }
-              }
-              return out;
-          }
-
-          static inline std::string CodepointsToUtf8(const std::vector<uint32_t> &cps) {
-              std::string out;
-              for (uint32_t cp : cps) {
-                  if (cp < 0x80) out.push_back((char)cp);
-                  else if (cp < 0x800) {
-                      out.push_back((char)(0xC0 | (cp >> 6)));
-                      out.push_back((char)(0x80 | (cp & 0x3F)));
-                  } else if (cp < 0x10000) {
-                      out.push_back((char)(0xE0 | (cp >> 12)));
-                      out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
-                      out.push_back((char)(0x80 | (cp & 0x3F)));
-                  } else {
-                      out.push_back((char)(0xF0 | (cp >> 18)));
-                      out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
-                      out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
-                      out.push_back((char)(0x80 | (cp & 0x3F)));
-                  }
-              }
-              return out;
-          }
-
-          static inline bool IsArabicOrKurdish(uint32_t cp) {
-              return (cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) ||
-                     (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF);
-          }
-
-          static inline std::string ShapeKurdishText(const std::string &input) {
-              auto cps = Utf8ToCodepoints(input);
-              bool hasRTL = false;
-              for (uint32_t cp : cps) if (IsArabicOrKurdish(cp)) { hasRTL = true; break; }
-              if (!hasRTL) return input;
-
-              const auto &gmap = GetKurdishGlyphMap();
-              std::vector<uint32_t> shaped(cps.size());
-              for (size_t i = 0; i < cps.size(); i++) {
-                  auto it = gmap.find(cps[i]);
-                  if (it == gmap.end()) { shaped[i] = cps[i]; continue; }
-                  bool prevConn = false;
-                  if (i > 0) {
-                      auto pit = gmap.find(cps[i - 1]);
-                      if (pit != gmap.end() && pit->second.connectsNext) prevConn = true;
-                  }
-                  bool nextConn = false;
-                  if (i + 1 < cps.size() && it->second.connectsNext) {
-                      if (gmap.find(cps[i + 1]) != gmap.end()) nextConn = true;
-                  }
-                  if (prevConn && nextConn) shaped[i] = it->second.med;
-                  else if (prevConn) shaped[i] = it->second.fin;
-                  else if (nextConn) shaped[i] = it->second.ini;
-                  else shaped[i] = it->second.iso;
-              }
-              std::reverse(shaped.begin(), shaped.end());
-              size_t i = 0;
-              while (i < shaped.size()) {
-                  uint32_t c = shaped[i];
-                  if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' || c == '/' || c == '%') {
-                      size_t j = i;
-                      while (j < shaped.size()) {
-                          uint32_t cj = shaped[j];
-                          if ((cj >= '0' && cj <= '9') || (cj >= 'A' && cj <= 'Z') || (cj >= 'a' && cj <= 'z') || cj == '.' || cj == '/' || cj == '%') j++;
-                          else break;
-                      }
-                      std::reverse(shaped.begin() + i, shaped.begin() + j);
-                      i = j;
-                  } else {
-                      i++;
-                  }
-              }
-              return CodepointsToUtf8(shaped);
-          }
-
-          static inline const char* KU(const char *utf8) {
-              static std::unordered_map<std::string, std::string> cache;
-              std::string key(utf8);
-              auto it = cache.find(key);
-              if (it != cache.end()) return it->second.c_str();
-              cache[key] = ShapeKurdishText(key);
-              return cache[key].c_str();
-          }
-          '''
-          with open(os.path.join(esp_dir, "KurdishShaper.h"), "w") as out:
-              out.write(kurdish_shaper)
-
-          # 4. TW 4.7.0 Offsets & Safe Memory Engine
-          bypass_code = r'''#pragma once
-          #import <Foundation/Foundation.h>
-          #import <UIKit/UIKit.h>
-          #import <Metal/Metal.h>
-          #import <mach/mach.h>
-          #import <mach-o/dyld.h>
-          #import <libkern/OSCacheControl.h>
-          #import "MamaHalaLogo.h"
-
-          namespace TW47Offsets {
-              static constexpr uintptr_t GUObjectArray      = 0x10AF7CE68;
-              static constexpr uintptr_t GName_Function     = 0x10553879C;
-              static constexpr uintptr_t GName_Data         = 0x10AD408F0;
-              static constexpr uintptr_t GWorld_Function    = 0x1022EF72C;
-              static constexpr uintptr_t GWorld_Data        = 0x10B196400;
-              static constexpr uintptr_t ActorArray_Decry   = 0x1068B0B30;
-          }
-
-          struct OffsetLiveDiagnostics {
-              uintptr_t gameBase        = 0;
-              uintptr_t anogsBase       = 0;
-              int patchedAnogsCount     = 0;
-              uintptr_t uworldAddr      = 0;
-              uintptr_t gnamesAddr      = 0;
-              uintptr_t guobjectAddr    = 0;
-              uintptr_t actorDecryAddr  = 0;
-              uintptr_t localPlayerAddr = 0;
-          };
-
-          static OffsetLiveDiagnostics g_Diag;
-
-          static inline bool IsAddressReadable(uintptr_t addr) {
-              if (addr < 0x100000000ULL || addr > 0xFFFFFFFF0000ULL) return false;
-              vm_address_t address = (vm_address_t)addr;
-              vm_size_t size = 0;
-              vm_region_basic_info_data_64_t info;
-              mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-              mach_port_t object_name = MACH_PORT_NULL;
-              kern_return_t kr = vm_region_64(mach_task_self(), &address, &size, VM_REGION_BASIC_INFO_COUNT_64, (vm_region_info_t)&info, &count, &object_name);
-              return (kr == KERN_SUCCESS && address <= addr && (info.protection & VM_PROT_READ));
-          }
-
-          template <typename T>
-          static inline T SafeRead(uintptr_t addr) {
-              if (!IsAddressReadable(addr)) return T();
-              return *(T *)addr;
-          }
-
-          static inline uintptr_t GetGameBaseAddress() {
-              if (g_Diag.gameBase) return g_Diag.gameBase;
-              uint32_t count = _dyld_image_count();
-              for (uint32_t i = 0; i < count; i++) {
-                  const char *name = _dyld_get_image_name(i);
-                  if (name && strstr(name, "ShadowTrackerExtra") != NULL) {
-                      g_Diag.gameBase = (uintptr_t)_dyld_get_image_header(i);
-                      return g_Diag.gameBase;
-                  }
-              }
-              g_Diag.gameBase = (uintptr_t)_dyld_get_image_header(0);
-              return g_Diag.gameBase;
-          }
-
-          static inline uintptr_t GetTW47UWorld() {
-              uintptr_t base = GetGameBaseAddress();
-              if (!base) return 0;
-
-              g_Diag.guobjectAddr   = base + (TW47Offsets::GUObjectArray - 0x100000000ULL);
-              g_Diag.actorDecryAddr = base + (TW47Offsets::ActorArray_Decry - 0x100000000ULL);
-
-              uintptr_t uworld = 0;
-              uintptr_t dataAddr = base + (TW47Offsets::GWorld_Data - 0x100000000ULL);
-              if (IsAddressReadable(dataAddr)) {
-                  uintptr_t ptr1 = SafeRead<uintptr_t>(dataAddr);
-                  if (IsAddressReadable(ptr1)) {
-                      uworld = ptr1;
-                  }
-              }
-              if (!uworld) {
-                  uintptr_t fnAddr = base + (TW47Offsets::GWorld_Function - 0x100000000ULL);
-                  if (IsAddressReadable(fnAddr)) {
-                      uintptr_t res = ((uintptr_t (*)())fnAddr)();
-                      if (IsAddressReadable(res)) {
-                          uworld = res;
-                      }
-                  }
-              }
-
-              g_Diag.uworldAddr = uworld;
-              return uworld;
-          }
-
-          static inline uintptr_t GetAnogsBaseAddress() {
-              uint32_t count = _dyld_image_count();
-              for (uint32_t i = 0; i < count; i++) {
-                  const char *name = _dyld_get_image_name(i);
-                  if (name && strstr(name, "anogs") != NULL) {
-                      g_Diag.anogsBase = (uintptr_t)_dyld_get_image_header(i);
-                      return g_Diag.anogsBase;
-                  }
-              }
-              return 0;
-          }
-
-          static inline bool IsArm64FunctionPrologue(uintptr_t target) {
-              if (!IsAddressReadable(target)) return false;
-              uint32_t firstInsn = SafeRead<uint32_t>(target);
-              bool isSubSp = ((firstInsn & 0xFF0003FF) == 0xD10003FF);
-              bool isStp   = ((firstInsn & 0xFFC00000) == 0xA9800000) || ((firstInsn & 0xFFC00000) == 0x6D800000) || ((firstInsn & 0xFFC003E0) == 0xA90003E0);
-              return (isSubSp || isStp);
-          }
-
-          static inline bool PatchAnogsReturnZero(uintptr_t base, uintptr_t offset) {
-              if (!base) return false;
-              uintptr_t target = base + offset;
-              if (!IsArm64FunctionPrologue(target)) return false;
-
-              vm_size_t pageSize = vm_page_size;
-              uintptr_t pageStart = target & ~(pageSize - 1);
-
-              kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
-              if (kr != KERN_SUCCESS) return false;
-
-              uint32_t insns[2] = { 0xD2800000, 0xD65F03C0 };
-              memcpy((void *)target, insns, sizeof(insns));
-
-              vm_protect(mach_task_self(), (vm_address_t)pageStart, pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
-              sys_icache_invalidate((void *)target, sizeof(insns));
-              return true;
-          }
-
-          static inline int InitTW47Bypass() {
-              GetGameBaseAddress();
-              uintptr_t anogsBase = GetAnogsBaseAddress();
-              if (!anogsBase) return 0;
-
-              const uintptr_t anogsChecks[8] = {
-                  0x3d9b8, 0x489f4, 0x6d2e4, 0x941b8,
-                  0xf6f78, 0x105c1c, 0x113288, 0x113a48
-              };
-
-              int patchedCount = 0;
-              for (int i = 0; i < 8; i++) {
-                  if (PatchAnogsReturnZero(anogsBase, anogsChecks[i])) patchedCount++;
-              }
-              g_Diag.patchedAnogsCount = patchedCount;
-              return patchedCount;
-          }
-
-          static inline id<MTLTexture> CreateSafeLogoTexture(id<MTLDevice> device) {
-              if (!device) return nil;
-              NSData *data = [NSData dataWithBytesNoCopy:(void *)g_MHLogoData length:g_MHLogoSize freeWhenDone:NO];
-              UIImage *img = [UIImage imageWithData:data];
-              if (!img || !img.CGImage) return nil;
-
-              size_t w = 64, h = 64;
-              CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-              uint8_t *raw = (uint8_t *)calloc(w * h * 4, 1);
-              if (!raw) { CGColorSpaceRelease(cs); return nil; }
-
-              CGContextRef ctx = CGBitmapContextCreate(raw, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-              CGColorSpaceRelease(cs);
-              if (!ctx) { free(raw); return nil; }
-
-              CGContextBeginPath(ctx);
-              CGContextAddEllipseInRect(ctx, CGRectMake(0, 0, w, h));
-              CGContextClosePath(ctx);
-              CGContextClip(ctx);
-              CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img.CGImage);
-              CGContextRelease(ctx);
-
-              MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
-              desc.usage = MTLTextureUsageShaderRead;
-              id<MTLTexture> tex = [device newTextureWithDescriptor:desc];
-              if (tex) {
-                  [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:raw bytesPerRow:w * 4];
-              }
-              free(raw);
-              return tex;
-          }
-          '''
-          with open(os.path.join(esp_dir, "TW47Bypass.h"), "w") as out:
-              out.write(bypass_code)
-
-          # 5. Cyber-HUD ImGui Menu with Logo + MAMAHALA Brand
-          menu_code = r'''#pragma once
-          #import "imgui/imgui.h"
-          #import "TW47Bypass.h"
-          #import "KurdishShaper.h"
-
-          struct MamaHalaTWConfig {
-              bool isKurdish      = true;
-              int activeTab       = 0;
-
-              bool espEnable      = false;
-              bool espEnemies     = true;
-              bool espBox         = true;
-              bool espSkeleton    = true;
-              bool espLine        = true;
-              bool espHealth      = true;
-              bool espName        = true;
-              bool espTeamID      = true;
-              bool espDistance    = true;
-              bool espWeapon      = true;
-              bool espAlert360    = true;
-              bool espGrenade     = true;
-              bool ignoreBot      = false;
-              bool lineOfSight    = true;
-              bool safeAimbot     = false;
-              bool showFov        = true;
-              float aimFov        = 110.0f;
-              float aimSmooth     = 7.0f;
-
-              bool vipFullFly     = false;
-              float flySpeed      = 650.0f;
-              bool vipSuperSpeed  = false;
-              float speedMult     = 2.2f;
-              bool vipHighJump    = false;
-              bool vipNoRecoil    = false;
-              bool vipPrediction  = false;
-              bool vipSpeedCar    = false;
-              bool vipIpadView    = false;
-              int ipadFov         = 105;
-          };
-
-          static MamaHalaTWConfig g_MHConfig;
-
-          static inline const char* Tr(const char *kuText, const char *enText) {
-              return g_MHConfig.isKurdish ? KU(kuText) : enText;
-          }
-
-          static inline bool CyberSwitch(const char *id, const char *label, bool *v, ImVec4 accentCol) {
-              ImGui::PushID(id);
-              ImDrawList *dl = ImGui::GetWindowDrawList();
-              ImVec2 p = ImGui::GetCursorScreenPos();
-              float h = 21.0f;
-              float w = 42.0f;
-              float r = h * 0.5f;
-
-              bool clicked = ImGui::InvisibleButton("##sw", ImVec2(w, h));
-              if (clicked) *v = !(*v);
-
-              ImU32 bgCol = *v ? ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.30f))
-                               : IM_COL32(20, 26, 38, 255);
-              ImU32 borderCol = *v ? ImGui::ColorConvertFloat4ToU32(accentCol)
-                                   : IM_COL32(62, 76, 102, 230);
-              ImU32 knobCol = *v ? ImGui::ColorConvertFloat4ToU32(accentCol)
-                                 : IM_COL32(140, 155, 180, 255);
-
-              dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bgCol, r);
-              dl->AddRect(p, ImVec2(p.x + w, p.y + h), borderCol, r, 0, 1.5f);
-              float knobX = *v ? (p.x + w - r) : (p.x + r);
-              if (*v) {
-                  dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 1.0f, ImGui::ColorConvertFloat4ToU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, 0.25f)));
-              }
-              dl->AddCircleFilled(ImVec2(knobX, p.y + r), r - 4.0f, knobCol);
-
-              ImGui::SameLine(0.0f, 8.0f);
-              ImGui::AlignTextToFramePadding();
-              ImGui::TextColored(*v ? ImVec4(0.98f, 0.99f, 1.0f, 1.0f) : ImVec4(0.66f, 0.72f, 0.84f, 1.0f), "%s", label);
-              ImGui::PopID();
-              return clicked;
-          }
-
-          static inline void ApplyCyberTechTheme() {
-              ImGuiStyle &s = ImGui::GetStyle();
-              s.WindowRounding    = 14.0f;
-              s.ChildRounding     = 10.0f;
-              s.FrameRounding     = 7.0f;
-              s.GrabRounding      = 7.0f;
-              s.WindowBorderSize  = 1.3f;
-              s.ChildBorderSize   = 1.0f;
-              s.WindowPadding     = ImVec2(12, 12);
-              s.ItemSpacing       = ImVec2(8, 6);
-
-              ImVec4 *c = s.Colors;
-              c[ImGuiCol_WindowBg]         = ImVec4(0.03f, 0.04f, 0.07f, 0.96f);
-              c[ImGuiCol_ChildBg]          = ImVec4(0.06f, 0.08f, 0.13f, 0.94f);
-              c[ImGuiCol_Border]           = ImVec4(0.00f, 0.90f, 1.00f, 0.70f);
-              c[ImGuiCol_FrameBg]          = ImVec4(0.09f, 0.12f, 0.19f, 1.00f);
-              c[ImGuiCol_FrameBgHovered]   = ImVec4(0.13f, 0.18f, 0.27f, 1.00f);
-              c[ImGuiCol_FrameBgActive]    = ImVec4(0.00f, 0.88f, 1.00f, 0.45f);
-              c[ImGuiCol_SliderGrab]       = ImVec4(0.00f, 0.95f, 1.00f, 1.00f);
-              c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.22f, 0.44f, 1.00f);
-              c[ImGuiCol_Button]           = ImVec4(0.08f, 0.12f, 0.20f, 1.00f);
-              c[ImGuiCol_ButtonHovered]    = ImVec4(0.00f, 0.88f, 1.00f, 0.35f);
-              c[ImGuiCol_ButtonActive]     = ImVec4(0.00f, 0.95f, 1.00f, 0.65f);
-          }
-
-          static inline void RenderTWOffsetTable() {
-              ImVec4 okCol   = ImVec4(0.05f, 0.98f, 0.62f, 1.0f);
-              ImVec4 failCol = ImVec4(1.00f, 0.28f, 0.38f, 1.0f);
-              ImVec4 waitCol = ImVec4(1.00f, 0.80f, 0.15f, 1.0f);
-
-              if (ImGui::BeginTable("TWOffsetVerifyTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-                  ImGui::TableSetupColumn("TW 4.7 Module", ImGuiTableColumnFlags_WidthFixed, 125.0f);
-                  ImGui::TableSetupColumn("Live Address", ImGuiTableColumnFlags_WidthStretch);
-                  ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 88.0f);
-                  ImGui::TableHeadersRow();
-
-                  ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("GWorld (TW)");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.uworldAddr);
-                  ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.uworldAddr != 0) ImGui::TextColored(okCol, "LOCKED");
-                  else                        ImGui::TextColored(waitCol, "IN-LOBBY");
-
-                  ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("GNames / UObj");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX / 0x%llX", (unsigned long long)g_Diag.gnamesAddr, (unsigned long long)g_Diag.guobjectAddr);
-                  ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.guobjectAddr != 0) ImGui::TextColored(okCol, "ACTIVE");
-                  else                          ImGui::TextColored(waitCol, "STANDBY");
-
-                  ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("Actor Decry");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("0x%llX", (unsigned long long)g_Diag.actorDecryAddr);
-                  ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.actorDecryAddr != 0) ImGui::TextColored(okCol, "BOUND");
-                  else                            ImGui::TextColored(failCol, "WAITING");
-
-                  ImGui::TableNextRow();
-                  ImGui::TableSetColumnIndex(0); ImGui::Text("Anogs Guard");
-                  ImGui::TableSetColumnIndex(1); ImGui::Text("Base: 0x%llX (%d/8)", (unsigned long long)g_Diag.anogsBase, g_Diag.patchedAnogsCount);
-                  ImGui::TableSetColumnIndex(2);
-                  if (g_Diag.patchedAnogsCount > 0) ImGui::TextColored(okCol, "SAFE %d/8", g_Diag.patchedAnogsCount);
-                  else                              ImGui::TextColored(waitCol, "STANDBY");
-
-                  ImGui::EndTable();
-              }
-          }
-
-          static inline void RenderMamaHalaCyberHUD(bool *pOpen, void *logoTexPtr) {
-              if (!pOpen || !(*pOpen)) return;
-
-              ApplyCyberTechTheme();
-              ImGui::SetNextWindowSize(ImVec2(500, 435), ImGuiCond_FirstUseEver);
-
-              if (ImGui::Begin("##MAMAHALA_TW47_HUD", pOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
-                  ImDrawList *dl = ImGui::GetWindowDrawList();
-                  ImVec2 wp = ImGui::GetWindowPos();
-                  ImVec2 ws = ImGui::GetWindowSize();
-
-                  ImU32 cyanCol = IM_COL32(0, 242, 255, 255);
-                  ImU32 pinkCol = IM_COL32(255, 42, 95, 255);
-                  float br = 20.0f;
-                  dl->AddLine(wp, ImVec2(wp.x + br, wp.y), cyanCol, 2.8f);
-                  dl->AddLine(wp, ImVec2(wp.x, wp.y + br), cyanCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x - br, wp.y), pinkCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y), ImVec2(wp.x + ws.x, wp.y + br), pinkCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x + br, wp.y + ws.y), pinkCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x, wp.y + ws.y), ImVec2(wp.x, wp.y + ws.y - br), pinkCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x - br, wp.y + ws.y), cyanCol, 2.8f);
-                  dl->AddLine(ImVec2(wp.x + ws.x, wp.y + ws.y), ImVec2(wp.x + ws.x, wp.y + ws.y - br), cyanCol, 2.8f);
-
-                  if (logoTexPtr) {
-                      ImGui::Image((ImTextureID)logoTexPtr, ImVec2(32, 32));
-                      ImGui::SameLine(0.0f, 10.0f);
-                  }
-                  ImGui::BeginGroup();
-                  ImGui::TextColored(ImVec4(0.00f, 0.95f, 1.00f, 1.0f), "MAMAHALA");
-                  ImGui::SameLine();
-                  ImGui::TextColored(ImVec4(1.00f, 0.25f, 0.45f, 1.0f), "// TW 4.7 CYBER VIP");
-                  ImGui::TextColored(ImVec4(0.55f, 0.65f, 0.80f, 1.0f), "com.rekoo.pubgm  |  FULL ENGINE");
-                  ImGui::EndGroup();
-
-                  ImGui::SameLine(ws.x - 136.0f);
-                  if (ImGui::Button(g_MHConfig.isKurdish ? "English" : KU("کوردی سۆرانی"), ImVec2(94, 26))) {
-                      g_MHConfig.isKurdish = !g_MHConfig.isKurdish;
-                  }
-                  ImGui::SameLine();
-                  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.12f, 0.25f, 0.92f));
-                  if (ImGui::Button("X", ImVec2(26, 26))) {
-                      *pOpen = false;
-                  }
-                  ImGui::PopStyleColor();
-
-                  dl->AddLine(ImVec2(wp.x + 12, wp.y + 48), ImVec2(wp.x + ws.x - 12, wp.y + 48), IM_COL32(0, 240, 255, 90), 1.2f);
-                  ImGui::Spacing();
-                  ImGui::Spacing();
-
-                  float tabW = (ws.x - 36.0f) / 3.0f;
-                  ImVec4 safeCol = ImVec4(0.05f, 0.96f, 0.62f, 1.0f);
-                  ImVec4 vipCol  = ImVec4(1.00f, 0.22f, 0.45f, 1.0f);
-
-                  ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 0 ? ImVec4(0.04f, 0.45f, 0.34f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("یاری سەیف", "SAFE ESP"), ImVec2(tabW, 28))) {
-                      g_MHConfig.activeTab = 0;
-                  }
-                  ImGui::PopStyleColor();
-
-                  ImGui::SameLine();
-                  ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 1 ? ImVec4(0.55f, 0.10f, 0.24f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("فوول VIP", "VIP POWERS"), ImVec2(tabW, 28))) {
-                      g_MHConfig.activeTab = 1;
-                  }
-                  ImGui::PopStyleColor();
-
-                  ImGui::SameLine();
-                  ImGui::PushStyleColor(ImGuiCol_Button, g_MHConfig.activeTab == 2 ? ImVec4(0.05f, 0.35f, 0.58f, 0.95f) : ImVec4(0.08f, 0.11f, 0.17f, 1.0f));
-                  if (ImGui::Button(Tr("خشتەی ئۆفسێت", "TW OFFSETS"), ImVec2(tabW, 28))) {
-                      g_MHConfig.activeTab = 2;
-                  }
-                  ImGui::PopStyleColor();
-                  ImGui::Spacing();
-
-                  ImGui::BeginChild("CyberContentPane", ImVec2(0, 0), true);
-                  if (g_MHConfig.activeTab == 0) {
-                      ImGui::Columns(2, "SafeGrid", false);
-                      CyberSwitch("esp_on",   Tr("چالاککردنی ESP", "Master ESP"),        &g_MHConfig.espEnable,   safeCol);
-                      CyberSwitch("esp_cnt",  Tr("ژمارەی یاریزانان", "Enemy Counter"),     &g_MHConfig.espEnemies,  safeCol);
-                      CyberSwitch("esp_box",  Tr("سندوقی دوژمن", "ESP Box"),             &g_MHConfig.espBox,      safeCol);
-                      CyberSwitch("esp_skel", Tr("ئێسکەپەیکەر", "ESP Skeleton"),         &g_MHConfig.espSkeleton, safeCol);
-                      CyberSwitch("esp_line", Tr("هێڵی ئاڕاستە", "ESP Line"),            &g_MHConfig.espLine,     safeCol);
-                      CyberSwitch("esp_hp",   Tr("ئاستی خوێن", "ESP Health"),           &g_MHConfig.espHealth,   safeCol);
-                      CyberSwitch("esp_los",  Tr("پشکنینی پشت دیوار", "LineOfSight"),    &g_MHConfig.lineOfSight, safeCol);
-                      ImGui::NextColumn();
-                      CyberSwitch("esp_name", Tr("ناوی دوژمن", "Enemy Name"),            &g_MHConfig.espName,     safeCol);
-                      CyberSwitch("esp_team", Tr("ژمارەی تیم", "Team ID"),               &g_MHConfig.espTeamID,   safeCol);
-                      CyberSwitch("esp_dist", Tr("دووری دوژمن", "Distance"),             &g_MHConfig.espDistance, safeCol);
-                      CyberSwitch("esp_wep",  Tr("چەکی دوژمن", "Enemy Weapon"),          &g_MHConfig.espWeapon,   safeCol);
-                      CyberSwitch("esp_360",  Tr("ئاگادارکەرەوەی 360", "360 Alert"),     &g_MHConfig.espAlert360, safeCol);
-                      CyberSwitch("esp_grn",  Tr("ئاگادارکەرەوەی بۆمب", "Grenade Warn"), &g_MHConfig.espGrenade,  safeCol);
-                      CyberSwitch("esp_bot",  Tr("شاردنەوەی بۆت", "Ignore Bot"),         &g_MHConfig.ignoreBot,   safeCol);
-                      ImGui::Columns(1);
-
-                      ImGui::Separator();
-                      CyberSwitch("aim_safe", Tr("ئەیمبۆتی سەیف", "Safe Aimbot"), &g_MHConfig.safeAimbot, safeCol);
-                      if (g_MHConfig.safeAimbot) {
-                          ImGui::SameLine(220);
-                          CyberSwitch("aim_fov", Tr("بازنەی ئەیم", "Show FOV"), &g_MHConfig.showFov, safeCol);
-                          ImGui::SliderFloat(Tr("قەبارەی بازنە (FOV)", "Aim FOV"), &g_MHConfig.aimFov, 30.0f, 300.0f, "%.0f");
-                          ImGui::SliderFloat(Tr("نەرمی ئەیم (Smooth)", "Smoothness"), &g_MHConfig.aimSmooth, 2.0f, 15.0f, "%.1f");
-                      }
-                  } else if (g_MHConfig.activeTab == 1) {
-                      CyberSwitch("vip_fly", Tr("فڕینی تەواو (Full Fly)", "Full Fly / Sky Walk"), &g_MHConfig.vipFullFly, vipCol);
-                      if (g_MHConfig.vipFullFly) {
-                          ImGui::SliderFloat(Tr("خێرایی فڕین", "Fly Speed"), &g_MHConfig.flySpeed, 300.0f, 2000.0f, "%.0f");
-                      }
-
-                      CyberSwitch("vip_spd", Tr("سورعەتی خێرا (Super Speed)", "Super Speed / Flash"), &g_MHConfig.vipSuperSpeed, vipCol);
-                      if (g_MHConfig.vipSuperSpeed) {
-                          ImGui::SliderFloat(Tr("خێرایی ڕاکردن", "Speed Multiplier"), &g_MHConfig.speedMult, 1.2f, 4.5f, "%.1fx");
-                      }
-
-                      ImGui::Separator();
-                      ImGui::Columns(2, "VipGrid", false);
-                      CyberSwitch("vip_jmp",  Tr("بازدانی بەرز", "High Jump"),           &g_MHConfig.vipHighJump,   vipCol);
-                      CyberSwitch("vip_rec",  Tr("نەمانی لەرزین و بڵاوبوونەوە", "No Recoil & Spread"), &g_MHConfig.vipNoRecoil, vipCol);
-                      CyberSwitch("vip_prd",  Tr("پێشبینی فیشەک", "Bullet Prediction"),  &g_MHConfig.vipPrediction, vipCol);
-                      ImGui::NextColumn();
-                      CyberSwitch("vip_car",  Tr("خێرایی سەیارە", "Speed Car"),          &g_MHConfig.vipSpeedCar,   vipCol);
-                      CyberSwitch("vip_ipad", Tr("شاشەی ئایپاد", "iPad View"),           &g_MHConfig.vipIpadView,   vipCol);
-                      ImGui::Columns(1);
-
-                      if (g_MHConfig.vipIpadView) {
-                          ImGui::SliderInt(Tr("گۆشەی ئایپاد (FOV)", "iPad FOV"), &g_MHConfig.ipadFov, 80, 140);
-                      }
-                  } else {
-                      ImGui::TextColored(ImVec4(0.00f, 0.95f, 1.00f, 1.0f), "%s", Tr("پشکنینی ڕاستەوخۆی ئۆفسێتەکانی تایوانی 4.7 (com.rekoo.pubgm):", "LIVE OFFSET DIAGNOSTICS - TAIWAN 4.7 (com.rekoo.pubgm):"));
-                      ImGui::Spacing();
-                      RenderTWOffsetTable();
-                      ImGui::Spacing();
-                      if (ImGui::Button(Tr("پشکنین و چالاککردنی ئۆفسێتەکانی تایوانی", "VERIFY TW 4.7 OFFSETS & ANOGS"), ImVec2(-1, 32))) {
-                          GetTW47UWorld();
-                          InitTW47Bypass();
-                      }
-                  }
-                  ImGui::EndChild();
-              }
-              ImGui::End();
-          }
-          '''
-          with open(os.path.join(esp_dir, "MamaHalaMenu.h"), "w") as out:
-              out.write(menu_code)
-
-          # 6. Immediate Floating Button + Safe Overlay Loader
-          pubg_load_path = os.path.join(esp_dir, "PubgLoad.mm")
-          if os.path.exists(pubg_load_path):
-              new_pubg_load = r'''#import "PubgLoad.h"
-          #import "metalbiew.h"
-          #import "TW47Bypass.h"
-          extern bool MenDeal;
-
-          @interface ImGuiLoad()
-          @property (nonatomic, strong) metalbiew *vna;
-          @end
-
-          @implementation ImGuiLoad
-          static UIImageView *iconImageView;
-
-          + (void)load {
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  GetGameBaseAddress();
-                  GetAnogsBaseAddress();
-                  [[self share] pollAndSetupOverlay];
-              });
-          }
-
-          + (instancetype)share {
-              static ImGuiLoad *tool;
-              static dispatch_once_t onceToken;
-              dispatch_once(&onceToken, ^{
-                  tool = [[ImGuiLoad alloc] init];
-              });
-              return tool;
-          }
-
-          - (UIWindow *)findTopWindow {
-              for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                  if ([scene isKindOfClass:[UIWindowScene class]]) {
-                      UIWindowScene *ws = (UIWindowScene *)scene;
-                      for (UIWindow *w in ws.windows) {
-                          if (w.isKeyWindow && !w.hidden && w.bounds.size.width > 200) return w;
-                      }
-                      for (UIWindow *w in ws.windows) {
-                          if (!w.hidden && w.bounds.size.width > 200) return w;
-                      }
-                  }
-              }
-              for (UIWindow *w in [UIApplication sharedApplication].windows) {
-                  if (!w.hidden && w.bounds.size.width > 200) return w;
-              }
-              return nil;
-          }
-
-          - (void)pollAndSetupOverlay {
-              UIWindow *keyWin = [self findTopWindow];
-              if (!keyWin) {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                      [self pollAndSetupOverlay];
-                  });
-                  return;
-              }
-
-              if (!_vna) {
-                  _vna = [[metalbiew alloc] init];
-                  _vna.view.backgroundColor = [UIColor clearColor];
-                  _vna.view.opaque = NO;
-                  _vna.view.layer.opaque = NO;
-                  _vna.view.userInteractionEnabled = NO;
-                  _vna.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-              }
-
-              if (_vna.view.superview != keyWin) {
-                  _vna.view.frame = keyWin.bounds;
-                  [keyWin addSubview:_vna.view];
-              }
-
-              if (!iconImageView) {
-                  iconImageView = [[UIImageView alloc] initWithFrame:CGRectMake(24, 90, 56, 56)];
-                  NSData *imageData = [NSData dataWithBytes:g_MHLogoData length:g_MHLogoSize];
-                  UIImage *image = [UIImage imageWithData:imageData];
-                  iconImageView.layer.cornerRadius = 28.0;
-                  iconImageView.layer.masksToBounds = YES;
-                  iconImageView.layer.borderWidth = 2.4;
-                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.95 blue:1.0 alpha:1.0].CGColor;
-                  iconImageView.contentMode = UIViewContentModeScaleAspectFill;
-                  iconImageView.image = image;
-                  iconImageView.userInteractionEnabled = YES;
-                  [iconImageView addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)]];
-                  [iconImageView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(show)]];
-                  [keyWin addSubview:iconImageView];
-              } else if (iconImageView.superview != keyWin) {
-                  [keyWin addSubview:iconImageView];
-              }
-              [keyWin bringSubviewToFront:iconImageView];
-          }
-
-          - (void)show {
-              if (!_vna) {
-                  [self pollAndSetupOverlay];
-              }
-              if (MenDeal == true) {
-                  MenDeal = false;
-                  _vna.view.userInteractionEnabled = NO;
-                  iconImageView.layer.borderColor = [UIColor colorWithRed:0.0 green:0.95 blue:1.0 alpha:1.0].CGColor;
-              } else {
-                  MenDeal = true;
-                  _vna.view.userInteractionEnabled = YES;
-                  iconImageView.layer.borderColor = [UIColor colorWithRed:1.0 green:0.18 blue:0.38 alpha:1.0].CGColor;
-                  UIWindow *keyWin = [self findTopWindow];
-                  if (keyWin) {
-                      _vna.view.frame = keyWin.bounds;
-                      if (_vna.view.superview != keyWin) {
-                          [keyWin addSubview:_vna.view];
-                      }
-                      [keyWin bringSubviewToFront:_vna.view];
-                      [keyWin bringSubviewToFront:iconImageView];
-                  }
-              }
-          }
-
-          - (void)handlePan:(UIPanGestureRecognizer *)gesture {
-              CGPoint translation = [gesture translationInView:iconImageView.superview];
-              CGPoint newCenter = CGPointMake(iconImageView.center.x + translation.x, iconImageView.center.y + translation.y);
-              CGRect superviewBounds = iconImageView.superview.bounds;
-              CGFloat halfW = iconImageView.bounds.size.width / 2.0;
-              CGFloat halfH = iconImageView.bounds.size.height / 2.0;
-              newCenter.x = MAX(halfW, MIN(newCenter.x, superviewBounds.size.width - halfW));
-              newCenter.y = MAX(halfH, MIN(newCenter.y, superviewBounds.size.height - halfH));
-              iconImageView.center = newCenter;
-              [gesture setTranslation:CGPointZero inView:iconImageView.superview];
-          }
-          @end
-          '''
-              with open(pubg_load_path, "w") as f:
-                  f.write(new_pubg_load)
-
-          # 7. Patch metalbiew.mm keeping ALL original ESP drawing & ImGui engine intact
           mb_path = os.path.join(engine_dir, "metalbiew.mm")
-          with open(mb_path, "r", errors="ignore") as f:
-              mb = f.read()
-
-          inject_top = r'''#import "ESP/TW47Bypass.h"
-          #import "ESP/MamaHalaMenu.h"
-          '''
-          mb = inject_top + mb
-
-          mb = mb.replace("sleep(1);", "// sleep removed")
-          mb = mb.replace("bEnableFading", "bAlwaysRelevant")
-          mb = mb.replace("->HP", "->Health")
-          mb = mb.replace("self.mtkView.opaque = YES;", "self.mtkView.opaque = NO; self.mtkView.layer.opaque = NO; self.mtkView.framebufferOnly = NO; self.mtkView.backgroundColor = [UIColor clearColor];")
-          mb = mb.replace("MTLClearColorMake(0, 0, 0, 1)", "MTLClearColorMake(0, 0, 0, 0)")
-
-          # Replace old offsets in metalbiew.mm with TW 4.7.0 offsets
+          mb = open(mb_path, "r", errors="ignore").read()
           mb = re.sub(
-              r"unsigned\s+long\s+Get_module_base\s*\(\s*\)\s*\{.*?\n\}",
-              "unsigned long Get_module_base() { return (unsigned long)GetGameBaseAddress(); }",
-              mb,
-              count=1,
-              flags=re.DOTALL
-          )
-
-          mb = mb.replace(
-              "io.Fonts->GetGlyphRangesVietnamese()",
-              "(const ImWchar[]){ 0x0020, 0x00FF, 0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0 }"
-          )
-
-          # Replace UWorld / GNames / ActorArray with TW 4.7.0 Offsets while keeping full ESP loop active
-          mb = re.sub(
-              r"UWorld\s*\*\s*GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0);",
+              r'(BundID\s+containsString:@"[^"]*"\s*\]\s*\)\s*\{\s*return\s+getRealOffset\()0x[0-9A-Fa-f]+',
+              r'\g<1>0x10AF7CE68',
               mb
           )
           mb = re.sub(
-              r"auto\s+GWorld\s*=\s*UWorld::GetWorld\(\)\s*;",
-              "UWorld *GWorld = (UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0);",
+              r'(BundID\s+containsString:@"[^"]*"\s*\]\s*\)\s*\{\s*return\s+\(\(TNameEntryArray\s*\*\(\*\)\(\)\)\s*\(\(unsigned\s+long\)Get_module_base\(\)\s*\+\s*)0x[0-9A-Fa-f]+',
+              r'\g<1>0x10553879C',
               mb
           )
-          mb = mb.replace("UWorld::GetWorld()", "((UWorld *)(g_MHConfig.espEnable ? GetTW47UWorld() : 0))")
+          open(mb_path, "w").write(mb)
 
-          mb = mb.replace(
-              "if (GWorld) {",
-              "if (g_MHConfig.espEnable && GWorld && IsAddressReadable((uintptr_t)GWorld) && IsAddressReadable((uintptr_t)GWorld + 0x30)) {"
-          )
-
-          new_gnames = r'''TNameEntryArray *GetGNames() {
-              if (!g_MHConfig.espEnable) return 0;
-              uintptr_t fnAddr = (uintptr_t)Get_module_base() + (0x10553879C - 0x100000000ULL);
-              if (IsAddressReadable(fnAddr)) {
-                  TNameEntryArray *res = ((TNameEntryArray *(*)())fnAddr)();
-                  g_Diag.gnamesAddr = (uintptr_t)res;
-                  return res;
-              }
-              return 0;
-          }'''
-          mb = re.sub(r"TNameEntryArray \*GetGNames\(\)\s*\{.*?\n\}", new_gnames, mb, count=1, flags=re.DOTALL)
-
-          new_obbbbl = r'''long obbbbl() {
-              return 0;
-          }'''
-          mb = re.sub(r"long obbbbl\(\)\s*\{.*?\n\};?", new_obbbbl, mb, count=1, flags=re.DOTALL)
-
-          sync_block = r'''
-              static id<MTLTexture> s_mhLogoTex = nil;
-              static bool s_triedLogoTex = false;
-              if (MenDeal && !s_triedLogoTex && self.device) {
-                  s_triedLogoTex = true;
-                  s_mhLogoTex = CreateSafeLogoTexture(self.device);
-              }
-              ESPPlayer = g_MHConfig.espEnable;
-              Config.ESPMenu.Enemies = g_MHConfig.espEnemies;
-              Config.ESPMenu.Box = g_MHConfig.espBox;
-              Config.ESPMenu.Skeleton = g_MHConfig.espSkeleton;
-              Config.ESPMenu.Line = g_MHConfig.espLine;
-              Config.ESPMenu.Health = g_MHConfig.espHealth;
-              Config.ESPMenu.Name = g_MHConfig.espName;
-              Config.ESPMenu.TeamID = g_MHConfig.espTeamID;
-              Config.ESPMenu.Distance = g_MHConfig.espDistance;
-              Config.ESPMenu.Weapon = g_MHConfig.espWeapon;
-              Config.ESPMenu.Alert = g_MHConfig.espAlert360;
-              Config.ESPMenu.GrenadeWarning = g_MHConfig.espGrenade;
-              Config.ESPMenu.HideBot = g_MHConfig.ignoreBot;
-              isAimvisual = g_MHConfig.lineOfSight;
-              preferences.Config.SilentAim.AimBot = g_MHConfig.safeAimbot;
-              ShowFov = g_MHConfig.showFov;
-              preferences.Config.SilentAim.Fov = g_MHConfig.aimFov;
-              AimBotSpeed = g_MHConfig.aimSmooth;
-              Crosshair = g_MHConfig.vipNoRecoil;
-              preferences.Config.SilentAim.Prediction = g_MHConfig.vipPrediction;
-              WideView = g_MHConfig.vipIpadView;
-              WideValue = g_MHConfig.ipadFov;
-              RenderMamaHalaCyberHUD(&MenDeal, (__bridge void *)s_mhLogoTex);
-          '''
-
-          old_menu_start = mb.find('if (MenDeal == true)\n{')
-          if old_menu_start == -1:
-              old_menu_start = mb.find('ImGui::Begin("DUCK_MENU"')
-          old_menu_end = mb.find('ImGui::Render();', old_menu_start if old_menu_start != -1 else 0)
-          if old_menu_start != -1 and old_menu_end != -1:
-              mb = mb[:old_menu_start] + sync_block + "\n        " + mb[old_menu_end:]
-          else:
-              mb = mb.replace("ImGui::NewFrame();", "ImGui::NewFrame();\n" + sync_block)
-
-          vip_powers_code = r'''if (g_MHConfig.espEnable && localPlayer && IsAddressReadable((uintptr_t)localPlayer)) {
-                          g_Diag.localPlayerAddr = (uintptr_t)localPlayer;
-                          if (localPlayer->CharacterMovement && IsAddressReadable((uintptr_t)localPlayer->CharacterMovement)) {
-                              if (g_MHConfig.vipFullFly) {
-                                  localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Flying;
-                                  localPlayer->CharacterMovement->MaxFlySpeed = g_MHConfig.flySpeed;
-                                  localPlayer->CharacterMovement->GravityScale = 0.0f;
-                              } else {
-                                  if (localPlayer->CharacterMovement->MovementMode == EMovementMode::MOVE_Flying) {
-                                      localPlayer->CharacterMovement->MovementMode = EMovementMode::MOVE_Walking;
-                                  }
-                                  localPlayer->CharacterMovement->GravityScale = 1.0f;
-                              }
-                              if (g_MHConfig.vipSuperSpeed) {
-                                  localPlayer->CharacterMovement->MaxWalkSpeed = 600.0f * g_MHConfig.speedMult;
-                                  localPlayer->CharacterMovement->MaxWalkSpeedCrouched = 350.0f * g_MHConfig.speedMult;
-                                  localPlayer->CharacterMovement->MaxAcceleration = 2048.0f * g_MHConfig.speedMult;
-                              } else {
-                                  localPlayer->CharacterMovement->MaxWalkSpeed = 600.0f;
-                                  localPlayer->CharacterMovement->MaxWalkSpeedCrouched = 350.0f;
-                                  localPlayer->CharacterMovement->MaxAcceleration = 2048.0f;
-                              }
-                              localPlayer->CharacterMovement->JumpZVelocity = g_MHConfig.vipHighJump ? 920.0f : 420.0f;
-                          }
-                          if (g_MHConfig.vipSpeedCar && localPlayer->CurrentVehicle && IsAddressReadable((uintptr_t)localPlayer->CurrentVehicle) && localPlayer->CurrentVehicle->RootComponent) {
-                              FVector fwd = localPlayer->CurrentVehicle->GetActorForwardVector();
-                              FVector vel = localPlayer->CurrentVehicle->RootComponent->ComponentVelocity;
-                              if (vel.X * vel.X + vel.Y * vel.Y > 10000.0f) {
-                                  localPlayer->CurrentVehicle->RootComponent->ComponentVelocity = FVector(fwd.X * 3600.0f, fwd.Y * 3600.0f, vel.Z);
-                              }
-                          }
-          '''
-          mb = mb.replace("if (localPlayer) {", vip_powers_code, 1)
-
-          with open(mb_path, "w") as f:
-              f.write(mb)
-
-          # 8. Compile ALL files from PROJECT-NOCRASH + MUELLER SDK IOS 4.7 without stripping
-          sdk_cpp_files = []
-          for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True):
-              bn = os.path.basename(p).lower()
-              if any(k in bn for k in ("basic.cpp", "coreuobject_functions.cpp", "engine_functions.cpp", "shadowtrackerextra_functions.cpp")):
-                  sdk_cpp_files.append(os.path.relpath(p, engine_dir))
+          sdk_cpp_files = [
+              os.path.relpath(p, engine_dir)
+              for p in glob.glob(os.path.join(engine_dir, "SDK", "**", "*.cpp"), recursive=True)
+              if any(k in os.path.basename(p).lower() for k in ("basic.cpp", "coreuobject_functions.cpp", "engine_functions.cpp", "shadowtrackerextra_functions.cpp"))
+          ]
           sdk_files_str = " ".join(sdk_cpp_files)
 
           mk_content = f'''THEOS ?= $(HOME)/theos
@@ -1001,7 +90,6 @@ jobs:
           include $(THEOS)/makefiles/common.mk
 
           LIBRARY_NAME = MAMAHALA
-
           MAMAHALA_INSTALL_PATH = @executable_path/Frameworks
           MAMAHALA_USE_SUBSTRATE = 0
           MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
@@ -1011,30 +99,33 @@ jobs:
 
           include $(THEOS_MAKE_PATH)/library.mk
           '''
-          with open(os.path.join(engine_dir, "Makefile"), "w") as f:
-              f.write(mk_content)
+          open(os.path.join(engine_dir, "Makefile"), "w").write(mk_content)
 
-          with open(os.path.join(engine_dir, "control"), "w") as f:
-              f.write("Package: com.mamahala.tw47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA Full TW 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n")
+          control_path = os.path.join(engine_dir, "control")
+          if not os.path.exists(control_path):
+              open(control_path, "w").write(
+                  "Package: com.mamahala.tw47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA TW 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n"
+              )
           EOF
-          python3 patch_full_project.py
 
-      - name: Compile & Audit Full MAMAHALA.dylib
+      - name: Compile & Audit MAMAHALA.dylib
+        env:
+          ENGINE_DIR: ${{ env.ENGINE_DIR }}
         run: |
           export THEOS=$HOME/theos
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          cd work_dir/ENGINE
-          make -j4 || (echo "=== EXACT LINKER ERROR ===" && make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
-          mkdir -p ../../output
+          cd "$ENGINE_DIR"
+          make -j4 || (make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
+          mkdir -p "$GITHUB_WORKSPACE/output"
           DYLIB_FILE=$(find .theos -name "MAMAHALA.dylib" | head -n 1)
-          cp -f "$DYLIB_FILE" ../../output/MAMAHALA.dylib
-          ldid -S ../../output/MAMAHALA.dylib
-          otool -L ../../output/MAMAHALA.dylib
-          ls -lh ../../output/MAMAHALA.dylib
+          cp -f "$DYLIB_FILE" "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
+          ldid -S "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
+          otool -L "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
+          ls -lh "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
 
       - name: Upload MAMAHALA.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-TW-4.7-FULL
+          name: MAMAHALA-TW-4.7-NO-MENU-EDIT
           path: output/MAMAHALA.dylib
           if-no-files-found: error
