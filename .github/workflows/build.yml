@@ -1,147 +1,27 @@
-name: Build Full MAMAHALA TW 4.7 (No Menu Touch)
+name: Build Mod Menu
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+on: [push]
 
 jobs:
-  build-dylib:
+  build:
     runs-on: macos-latest
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v3
 
-      - name: Setup Theos, ldid & iOS SDK
+      - name: Install Theos Locally
         run: |
-          brew install ldid
-          export THEOS=$HOME/theos
-          rm -rf $THEOS
-          git clone --depth=1 --recursive https://github.com/theos/theos.git $THEOS
-          rm -rf $THEOS/sdks
-          git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
 
-      - name: Extract PROJECT-NOCRASH.zip & MUELLER SDK IOS 4.7.zip
-        run: |
-          rm -rf work_dir sdk_tmp
-          unzip -q -o "PROJECT-NOCRASH.zip" -d work_dir
-          ENGINE_DIR=$(find work_dir -name "metalbiew.mm" -exec dirname {} \; | head -n 1)
-          [ -z "$ENGINE_DIR" ] && exit 1
-          echo "ENGINE_DIR=$ENGINE_DIR" >> $GITHUB_ENV
-
-          mkdir -p "$ENGINE_DIR/SDK"
-          unzip -q -o "MUELLER SDK IOS 4.7.zip" -d sdk_tmp
-          SDK_DIR=$(find sdk_tmp -type d -name "SDK" | head -n 1)
-          [ -z "$SDK_DIR" ] && exit 1
-          cp -rf "$SDK_DIR"/* "$ENGINE_DIR/SDK/"
-          rm -rf sdk_tmp
-
-      - name: Auto-Patch Offsets, Bundle IDs, SDK.hpp & Includes (Menu Untouched)
-        env:
-          ENGINE_DIR: ${{ env.ENGINE_DIR }}
-        run: |
-          python3 - <<'EOF'
-          import os, re, glob
-
-          engine_dir = os.environ["ENGINE_DIR"]
-          root_dir = os.path.dirname(engine_dir)
-          sdk_dir = os.path.join(engine_dir, "SDK")
-
-          # 1. Ensure SDK.hpp exists if the archive only contains individual .hpp files
-          sdk_hpp = os.path.join(sdk_dir, "SDK.hpp")
-          if not os.path.exists(sdk_hpp):
-              hpp_files = sorted(glob.glob(os.path.join(sdk_dir, "*.hpp")))
-              with open(sdk_hpp, "w", encoding="utf-8") as f:
-                  f.write("#pragma once\n")
-                  for h in hpp_files:
-                      bn = os.path.basename(h)
-                      if bn != "SDK.hpp":
-                          f.write(f'#include "{bn}"\n')
-
-          # 2. Fix SDK includes, Bundle IDs & header paths without touching menu UI
-          for r, _, files in os.walk(root_dir):
-              if os.path.abspath(r).startswith(os.path.abspath(sdk_dir)):
-                  continue
-              for fname in files:
-                  if fname.endswith((".h", ".hpp", ".mm", ".m", ".cpp")):
-                      fpath = os.path.join(r, fname)
-                      txt = open(fpath, "r", errors="ignore").read()
-                      new_txt = txt.replace('"../SDK.hpp"', '"../SDK/SDK.hpp"')
-                      new_txt = new_txt.replace("<netinet6/in6.h>", "<netinet/in.h>")
-                      for old_bid in ("com.tencent.ig", "com.tencent.igfit", "com.vng.pubgmobile", "com.pubg.krmobile"):
-                          new_txt = new_txt.replace(f'"{old_bid}"', '"com.rekoo.pubgm"')
-                      if new_txt != txt:
-                          open(fpath, "w", encoding="utf-8").write(new_txt)
-
-          # 3. Patch TW 4.7.0 offsets inside metalbiew.mm only (keeps ImGui menu untouched)
-          mb_path = os.path.join(engine_dir, "metalbiew.mm")
-          if os.path.exists(mb_path):
-              mb = open(mb_path, "r", errors="ignore").read()
-              mb = re.sub(
-                  r'(BundID\s+containsString:@"[^"]*"\s*\]\s*\)\s*\{\s*return\s+getRealOffset\()0x[0-9A-Fa-f]+',
-                  r'\g<1>0x10AF7CE68',
-                  mb
-              )
-              mb = re.sub(
-                  r'(BundID\s+containsString:@"[^"]*"\s*\]\s*\)\s*\{\s*return\s+\(\(TNameEntryArray\s*\*\(\*\)\(\)\)\s*\(\(unsigned\s+long\)Get_module_base\(\)\s*\+\s*)0x[0-9A-Fa-f]+',
-                  r'\g<1>0x10553879C',
-                  mb
-              )
-              open(mb_path, "w", encoding="utf-8").write(mb)
-
-          # 4. Collect SDK .cpp sources and write Makefile with full -I paths
-          sdk_cpp_files = [
-              os.path.relpath(p, engine_dir)
-              for p in glob.glob(os.path.join(sdk_dir, "**", "*.cpp"), recursive=True)
-              if any(k in os.path.basename(p).lower() for k in ("basic.cpp", "coreuobject_functions.cpp", "engine_functions.cpp", "shadowtrackerextra_functions.cpp"))
-          ]
-          sdk_files_str = " ".join(sdk_cpp_files)
-
-          mk_content = f'''THEOS ?= $(HOME)/theos
-          ARCHS = arm64
-          DEBUG = 0
-          FINALPACKAGE = 1
-          FOR_RELEASE = 1
-          include $(THEOS)/makefiles/common.mk
-
-          LIBRARY_NAME = MAMAHALA
-          MAMAHALA_INSTALL_PATH = @executable_path/Frameworks
-          MAMAHALA_USE_SUBSTRATE = 0
-          MAMAHALA_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Metal MetalKit SystemConfiguration GameController
-          MAMAHALA_CCFLAGS = -w -std=c++17 -I. -IESP -ISDK -fno-rtti -fno-exceptions -DNDEBUG -Wno-everything
-          MAMAHALA_CFLAGS = -w -fobjc-arc -I. -IESP -ISDK -Wno-everything
-          MAMAHALA_FILES = metalbiew.mm $(wildcard ESP/*.mm) $(wildcard ESP/*.cpp) {sdk_files_str} $(wildcard ESP/imgui/*.mm) $(wildcard ESP/imgui/*.cpp)
-
-          include $(THEOS_MAKE_PATH)/library.mk
-          '''
-          open(os.path.join(engine_dir, "Makefile"), "w", encoding="utf-8").write(mk_content)
-
-          control_path = os.path.join(engine_dir, "control")
-          if not os.path.exists(control_path):
-              open(control_path, "w", encoding="utf-8").write(
-                  "Package: com.mamahala.tw47\nName: MAMAHALA\nVersion: 4.7.0\nArchitecture: iphoneos-arm64\nDescription: MAMAHALA TW 4.7\nMaintainer: MAMAHALA\nAuthor: MAMAHALA\nSection: Tweaks\n"
-              )
-          EOF
-
-      - name: Compile & Audit MAMAHALA.dylib
-        env:
-          ENGINE_DIR: ${{ env.ENGINE_DIR }}
+      - name: Compile mod.xm directly
         run: |
           export THEOS=$HOME/theos
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          cd "$ENGINE_DIR"
-          make -j4 || (make -j1 2>&1 | grep -B 2 -A 15 "Undefined symbols\|duplicate symbol\|ld:" | head -n 50 && exit 1)
-          mkdir -p "$GITHUB_WORKSPACE/output"
-          DYLIB_FILE=$(find .theos -name "MAMAHALA.dylib" | head -n 1)
-          cp -f "$DYLIB_FILE" "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
-          ldid -S "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
-          otool -L "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
-          ls -lh "$GITHUB_WORKSPACE/output/MAMAHALA.dylib"
+          export PATH="$THEOS/bin:$PATH"
+          logos.pl mod.xm > mod.mm
+          xcrun --sdk iphoneos clang++ -dynamiclib -arch arm64 -o MamaHala.dylib mod.mm -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -fobjc-arc
 
-      - name: Upload MAMAHALA.dylib
+      - name: Upload dylib artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MAMAHALA-TW-4.7-NO-MENU-EDIT
-          path: output/MAMAHALA.dylib
-          if-no-files-found: error
+          name: MamaHala
+          path: MamaHala.dylib
